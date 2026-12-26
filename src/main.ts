@@ -19,11 +19,58 @@ const params = new URLSearchParams(location.search);
 const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches);
 const isMobile = params.get('mobile') === '1' || (isTouchDevice && params.get('mobile') !== '0');
 
+// ---- mobile button layout state ----
+const LAYOUT_KEY = 'son-isik-mobile-layout-v1';
+let layoutEditing = false;
+let btnSizePct = 100;
+let btnOpacityPct = 100;
+interface BtnPos { x: number; y: number; }
+const btnPositions: Record<string, BtnPos> = {};
+const BTN_IDS = ['btn-pause', 'joy-zone', 'btn-reload', 'btn-sprint', 'btn-action', 'btn-fire'];
+function defaultBtnPos(id: string): BtnPos {
+  const w = window.innerWidth; const h = window.innerHeight;
+  // defaults: pause top-right, joystick bottom-left, buttons bottom-right column
+  if (id === 'btn-pause') return { x: w - 110, y: 10 };
+  if (id === 'joy-zone') return { x: 0, y: h - 220 };
+  // stack on right
+  const idx = ['btn-reload','btn-sprint','btn-action','btn-fire'].indexOf(id);
+  return { x: w - 120, y: h - 260 + idx * 52 };
+}
+function loadLayout(): void {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && typeof p === 'object') {
+        if (typeof p.size === 'number') btnSizePct = Math.max(70, Math.min(150, p.size));
+        if (typeof p.opacity === 'number') btnOpacityPct = Math.max(20, Math.min(100, p.opacity));
+        if (p.pos && typeof p.pos === 'object') {
+          for (const id of BTN_IDS) {
+            const v = p.pos[id];
+            if (v && typeof v.x === 'number' && typeof v.y === 'number') btnPositions[id] = { x: v.x, y: v.y };
+          }
+        }
+      }
+    }
+  } catch { /* ignore */ }
+  for (const id of BTN_IDS) {
+    if (!btnPositions[id]) btnPositions[id] = defaultBtnPos(id);
+  }
+}
+function saveLayout(): void {
+  try {
+    const pos: Record<string, BtnPos> = {};
+    for (const id of BTN_IDS) pos[id] = btnPositions[id];
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ size: btnSizePct, opacity: btnOpacityPct, pos }));
+  } catch { /* ignore */ }
+}
+loadLayout();
+
 interface Settings {
   volume: number;
   sens: number;
   quality: Quality;
-  motionBlur: boolean;
+  motionBlur: number; // 0..3 (0 off,1 az,2 orta,3 cok)
 }
 
 const SETTINGS_KEY = 'son-isik-settings-v1';
@@ -31,7 +78,7 @@ const defaultSettings: Settings = {
   volume: 80,
   sens: 100,
   quality: isMobile ? 'medium' : 'high',
-  motionBlur: !isMobile,
+  motionBlur: isMobile ? 0 : 3,
 };
 const settings: Settings = { ...defaultSettings };
 try {
@@ -41,7 +88,8 @@ try {
     if (typeof p.volume === 'number') settings.volume = clamp(p.volume, 0, 100);
     if (typeof p.sens === 'number') settings.sens = clamp(p.sens, 20, 300);
     if (p.quality === 'low' || p.quality === 'medium' || p.quality === 'high') settings.quality = p.quality;
-    if (typeof p.motionBlur === 'boolean') settings.motionBlur = p.motionBlur;
+    if (typeof p.motionBlur === 'boolean') settings.motionBlur = p.motionBlur ? 2 : 0;
+    else if (typeof p.motionBlur === 'number') settings.motionBlur = Math.max(0, Math.min(3, Math.round(p.motionBlur)));
   }
 } catch {
   /* ignore corrupt storage */
@@ -81,10 +129,10 @@ const joyBase = $id<HTMLDivElement>('joy-base');
 const joyKnob = $id<HTMLDivElement>('joy-knob');
 const btnFire = $id<HTMLButtonElement>('btn-fire');
 const btnReload = $id<HTMLButtonElement>('btn-reload');
-const btnMelee = $id<HTMLButtonElement>('btn-melee');
-const btnEat = $id<HTMLButtonElement>('btn-eat');
-const btnDrink = $id<HTMLButtonElement>('btn-drink');
-const btnHeal = $id<HTMLButtonElement>('btn-heal');
+const btnSprint = $id<HTMLButtonElement>('btn-sprint');
+const btnAction = $id<HTMLButtonElement>('btn-action');
+const actionLabel = $id<HTMLSpanElement>('action-label');
+const btnPause = $id<HTMLButtonElement>('btn-pause');
 const hungerFill = $id<HTMLDivElement>('hunger-fill');
 const thirstFill = $id<HTMLDivElement>('thirst-fill');
 const invFoodEl = $id<HTMLSpanElement>('inv-food');
@@ -92,7 +140,6 @@ const invWaterEl = $id<HTMLSpanElement>('inv-water');
 const invMedEl = $id<HTMLSpanElement>('inv-med');
 const menuEl = $id<HTMLDivElement>('menu');
 const menuMain = $id<HTMLDivElement>('menu-main');
-const menuSettings = $id<HTMLDivElement>('menu-settings');
 const pauseEl = $id<HTMLDivElement>('pause');
 const deathEl = $id<HTMLDivElement>('death');
 const loadingEl = $id<HTMLDivElement>('loading');
@@ -110,7 +157,16 @@ const setVolumeVal = $id<HTMLSpanElement>('set-volume-val');
 const setSens = $id<HTMLInputElement>('set-sens');
 const setSensVal = $id<HTMLSpanElement>('set-sens-val');
 const setQualityEl = $id<HTMLDivElement>('set-quality');
-const setMb = $id<HTMLButtonElement>('set-mb');
+const setMbLevel = $id<HTMLDivElement>('set-mb-level');
+const settingsEl = $id<HTMLDivElement>('settings');
+const btnPauseSettings = $id<HTMLButtonElement>('btn-pause-settings');
+const mobileBtnSettings = $id<HTMLDivElement>('mobile-btn-settings');
+const btnEditLayout = $id<HTMLButtonElement>('btn-edit-layout');
+const setBtnSize = $id<HTMLInputElement>('set-btn-size');
+const setBtnSizeVal = $id<HTMLSpanElement>('set-btn-size-val');
+const setBtnOpacity = $id<HTMLInputElement>('set-btn-opacity');
+const setBtnOpacityVal = $id<HTMLSpanElement>('set-btn-opacity-val');
+const btnResetLayout = $id<HTMLButtonElement>('btn-reset-layout');
 const pauseTip = $id<HTMLParagraphElement>('pause-tip');
 const deathLevel = $id<HTMLSpanElement>('death-level');
 const deathXp = $id<HTMLSpanElement>('death-xp');
@@ -490,7 +546,6 @@ window.addEventListener('keydown', (e) => {
   }
   keys.add(e.code);
   if (state !== 'playing') {
-    if (e.code === 'Escape' && state === 'paused') resumeGame();
     return;
   }
   if (e.code === 'KeyR') startReload();
@@ -499,7 +554,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyQ') useWater();
   else if (e.code === 'KeyH') useMed();
   else if (e.code === 'Escape') {
-    if (!isMobile) pauseGame();
+    // pause handled in the dedicated keydown handler below
   }
   if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
 });
@@ -588,6 +643,10 @@ function updateJoyFromEvent(e: PointerEvent): void {
 
 joyZone.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  if (layoutEditing) {
+    startDrag('joy-zone', e);
+    return;
+  }
   if (state !== 'playing') return;
   joy.active = true;
   joy.id = e.pointerId;
@@ -617,7 +676,7 @@ joyZone.addEventListener('pointercancel', endJoy);
 joyZone.addEventListener('lostpointercapture', endJoy);
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (state !== 'playing' || !isMobile || e.pointerType === 'mouse') return;
+  if (state !== 'playing' || !isMobile || e.pointerType === 'mouse' || layoutEditing) return;
   e.preventDefault();
   if (look.active) return;
   look.active = true;
@@ -655,6 +714,7 @@ canvas.addEventListener('pointercancel', endLook);
 
 btnFire.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  if (layoutEditing) { startDrag('btn-fire', e); return; }
   if (state !== 'playing') return;
   btnFire.classList.add('active');
   weapon.triggerHeld = true;
@@ -670,6 +730,7 @@ btnFire.addEventListener('pointercancel', releaseFire);
 btnFire.addEventListener('pointerleave', releaseFire);
 btnReload.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  if (layoutEditing) { startDrag('btn-reload', e); return; }
   btnReload.classList.add('active');
   if (state === 'playing') startReload();
 });
@@ -680,32 +741,211 @@ const releaseBtn = (id: HTMLElement) => (e: Event) => {
 btnReload.addEventListener('pointerup', releaseBtn(btnReload));
 btnReload.addEventListener('pointercancel', releaseBtn(btnReload));
 btnReload.addEventListener('pointerleave', releaseBtn(btnReload));
-btnMelee.addEventListener('pointerdown', (e) => {
+btnSprint.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  btnMelee.classList.add('active');
-  if (state === 'playing') tryMelee();
+  if (layoutEditing) { startDrag('btn-sprint', e); return; }
+  btnSprint.classList.add('active');
+  if (state === 'playing') mobileSprint = true;
 });
-btnMelee.addEventListener('pointerup', releaseBtn(btnMelee));
-btnMelee.addEventListener('pointercancel', releaseBtn(btnMelee));
-btnMelee.addEventListener('pointerleave', releaseBtn(btnMelee));
-
-const bindAction = (btn: HTMLButtonElement, fn: () => void) => {
-  btn.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    if (state === 'playing') fn();
-    btn.classList.add('active');
-  });
-  const rel = (e: Event) => {
-    e.preventDefault();
-    btn.classList.remove('active');
-  };
-  btn.addEventListener('pointerup', rel);
-  btn.addEventListener('pointercancel', rel);
-  btn.addEventListener('pointerleave', rel);
+const releaseSprint = (e: Event) => {
+  e.preventDefault();
+  btnSprint.classList.remove('active');
+  mobileSprint = false;
 };
-bindAction(btnEat, useFood);
-bindAction(btnDrink, useWater);
-bindAction(btnHeal, useMed);
+btnSprint.addEventListener('pointerup', releaseSprint);
+btnSprint.addEventListener('pointercancel', releaseSprint);
+btnSprint.addEventListener('pointerleave', releaseSprint);
+
+btnAction.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (layoutEditing) { startDrag('btn-action', e); return; }
+  btnAction.classList.add('active');
+  if (state === 'playing') doAction();
+});
+const releaseAction = (e: Event) => {
+  e.preventDefault();
+  btnAction.classList.remove('active');
+};
+btnAction.addEventListener('pointerup', releaseAction);
+btnAction.addEventListener('pointercancel', releaseAction);
+btnAction.addEventListener('pointerleave', releaseAction);
+
+btnPause.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (layoutEditing) { startDrag('btn-pause', e); return; }
+  btnPause.classList.add('active');
+  if (state === 'playing') pauseGame();
+  else if (state === 'paused') resumeGame();
+});
+const releasePause = (e: Event) => {
+  e.preventDefault();
+  btnPause.classList.remove('active');
+};
+btnPause.addEventListener('pointerup', releasePause);
+btnPause.addEventListener('pointercancel', releasePause);
+btnPause.addEventListener('pointerleave', releasePause);
+
+// drag handling for layout editing
+let dragId: string | null = null;
+let dragOffset = { x: 0, y: 0 };
+function startDrag(id: string, e: PointerEvent): void {
+  dragId = id;
+  const el = document.getElementById(id);
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  dragOffset = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+}
+function onDragMove(e: PointerEvent): void {
+  if (!dragId) return;
+  const el = document.getElementById(dragId);
+  if (!el) return;
+  const w = window.innerWidth; const h = window.innerHeight;
+  const rect = el.getBoundingClientRect();
+  let x = e.clientX - dragOffset.x;
+  let y = e.clientY - dragOffset.y;
+  // snap to edges
+  if (x < 16) x = 0;
+  if (y < 16) y = 0;
+  if (x + rect.width > w - 16) x = w - rect.width;
+  if (y + rect.height > h - 16) y = h - rect.height;
+  x = Math.max(0, Math.min(w - rect.width, x));
+  y = Math.max(0, Math.min(h - rect.height, y));
+  btnPositions[dragId] = { x, y };
+  applyLayout();
+}
+function onDragEnd(e: PointerEvent): void {
+  if (!dragId) return;
+  const el = document.getElementById(dragId);
+  if (el) try { el.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+  // resolve overlaps: push dragged away from others
+  resolveOverlaps(dragId);
+  saveLayout();
+  dragId = null;
+  applyLayout();
+}
+window.addEventListener('pointermove', onDragMove);
+window.addEventListener('pointerup', onDragEnd);
+window.addEventListener('pointercancel', onDragEnd);
+
+function resolveOverlaps(dragged: string): void {
+  const ids = BTN_IDS.filter((i) => i !== dragged);
+  let moved = true;
+  let guard = 0;
+  while (moved && guard < 20) {
+    moved = false; guard++;
+    const a = document.getElementById(dragged);
+    if (!a) return;
+    const ra = a.getBoundingClientRect();
+    const pa = btnPositions[dragged];
+    for (const id of ids) {
+      const b = document.getElementById(id);
+      if (!b) continue;
+      const rb = b.getBoundingClientRect();
+      const pb = btnPositions[id];
+      if (!pb) continue;
+      // overlap test using stored positions + sizes
+      const overlapX = Math.min(pa.x + ra.width, pb.x + rb.width) - Math.max(pa.x, pb.x);
+      const overlapY = Math.min(pa.y + ra.height, pb.y + rb.height) - Math.max(pa.y, pb.y);
+      if (overlapX > 0 && overlapY > 0) {
+        // push dragged right/down
+        pa.x += overlapX + 4;
+        pa.y += overlapY + 4;
+        const w = window.innerWidth; const h = window.innerHeight;
+        if (pa.x + ra.width > w) pa.x = Math.max(0, w - ra.width);
+        if (pa.y + ra.height > h) pa.y = Math.max(0, h - ra.height);
+        moved = true;
+      }
+    }
+    btnPositions[dragged] = pa;
+  }
+}
+
+function applyLayout(): void {
+  const scale = btnSizePct / 100;
+  const opacity = btnOpacityPct / 100;
+  if (mobileControls) {
+    mobileControls.style.setProperty('--tbtn-scale', String(scale));
+    mobileControls.style.setProperty('--tbtn-opacity', String(opacity));
+  }
+  for (const id of BTN_IDS) {
+    const el = document.getElementById(id);
+    const pos = btnPositions[id];
+    if (!el || !pos) continue;
+    el.style.left = pos.x + 'px';
+    el.style.top = pos.y + 'px';
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+  }
+}
+
+// mobile sprint flag
+let mobileSprint = false;
+
+function doAction(): void {
+  // find nearest pickup
+  let bestIdx = -1; let bestD = 2.6;
+  for (let i = 0; i < pickups.length; i++) {
+    const p = pickups[i];
+    const d = Math.hypot(player.x - p.x, player.z - p.z);
+    if (d < bestD) { bestD = d; bestIdx = i; }
+  }
+  if (bestIdx >= 0) {
+    const p = pickups[bestIdx];
+    if (p.kind === 'ammo') {
+      if (weapon.reserve < weapon.maxReserve) {
+        weapon.reserve = Math.min(weapon.maxReserve, weapon.reserve + 18);
+        audio.pickup(false);
+        toast('+18 MERMİ');
+        addXp(XP_PICKUP);
+        removePickupAt(bestIdx);
+      }
+    } else if (p.kind === 'med') {
+      inv.med++; audio.pickup(true); toast('+1 İLAÇ'); addXp(XP_PICKUP); removePickupAt(bestIdx);
+    } else if (p.kind === 'food') {
+      inv.food++; audio.pickup(true); toast('+1 YİYECEK'); addXp(XP_PICKUP); removePickupAt(bestIdx);
+    } else if (p.kind === 'water') {
+      inv.water++; audio.pickup(true); toast('+1 SU'); addXp(XP_PICKUP); removePickupAt(bestIdx);
+    }
+    return;
+  }
+  // decide use item
+  const needs = [
+    { key: 'food', val: player.hunger, fn: useFood, has: inv.food > 0 },
+    { key: 'water', val: player.thirst, fn: useWater, has: inv.water > 0 },
+    { key: 'med', val: player.hp / player.maxHp * 100, fn: useMed, has: inv.med > 0 },
+  ];
+  // pick lowest ratio need that has item
+  let pick = null;
+  let bestRatio = Infinity;
+  for (const n of needs) {
+    if (!n.has) continue;
+    const ratio = n.val;
+    if (ratio < bestRatio) { bestRatio = ratio; pick = n; }
+  }
+  if (pick) pick.fn();
+  else toast('ENVANTER BOŞ');
+}
+
+function updateActionLabel(): void {
+  if (!actionLabel) return;
+  let nearPickup = false;
+  for (const p of pickups) {
+    if (Math.hypot(player.x - p.x, player.z - p.z) < 2.6) { nearPickup = true; break; }
+  }
+  if (nearPickup) { actionLabel.textContent = 'AL'; return; }
+  // decide
+  if (inv.food > 0 && (player.hunger <= player.thirst && player.hunger < 60)) { actionLabel.textContent = 'YE'; return; }
+  if (inv.water > 0 && (player.thirst <= player.hunger && player.thirst < 60)) { actionLabel.textContent = 'İÇ'; return; }
+  if (inv.med > 0 && player.hp < player.maxHp * 0.8) { actionLabel.textContent = 'İLAÇ'; return; }
+  if (inv.food > 0) { actionLabel.textContent = 'YE'; return; }
+  if (inv.water > 0) { actionLabel.textContent = 'İÇ'; return; }
+  if (inv.med > 0) { actionLabel.textContent = 'İLAÇ'; return; }
+  actionLabel.textContent = 'AKSİYON';
+}
+
+// sprint integration: mobile sprint flag used in updateGame
+
 
 // ============================================================================
 // Combat
@@ -958,7 +1198,7 @@ function updateGame(dt: number): void {
     inF /= mag;
     inR /= mag;
   }
-  const wantsSprint = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && inF > 0.2 && !isMobile;
+  const wantsSprint = ((keys.has('ShiftLeft') || keys.has('ShiftRight')) && !isMobile || (isMobile && mobileSprint)) && inF > 0.2;
   const targetSpeed = mag > 0.05 ? (wantsSprint ? 5.5 : 3.7) * Math.min(1, mag) : 0;
   player.speed = damp(player.speed, targetSpeed, 12, dt);
   player.sprint = damp(player.sprint, wantsSprint && mag > 0.05 ? 1 : 0, 9, dt);
@@ -1204,6 +1444,7 @@ function updateHud(dt: number): void {
   reloadHint.classList.toggle('hidden', !weapon.reloading);
   crosshair.classList.toggle('wide', weapon.reloading || player.speed > 0.8);
   hintEl.style.opacity = hintPersist ? '0.92' : '0';
+  if (isMobile) updateActionLabel();
 }
 
 // ============================================================================
@@ -1229,6 +1470,7 @@ function onResize(): void {
   camera.updateProjectionMatrix();
   const samples = settings.quality === 'high' ? 4 : settings.quality === 'medium' ? 2 : 0;
   post.resize(viewW, viewH, pixelRatio, samples);
+  applyLayout();
 }
 window.addEventListener('resize', onResize);
 window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
@@ -1261,7 +1503,8 @@ let firstFrame = true;
 
 function render(dt: number): void {
   const usePost = settings.quality !== 'low';
-  const blur = settings.motionBlur && usePost;
+  const blurStrength = (settings.quality === 'low') ? 0 : (settings.motionBlur / 3);
+  const blur = blurStrength > 0 && usePost;
   const grade = usePost;
 
   // view velocity → motion blur vector in UV space
@@ -1274,8 +1517,8 @@ function render(dt: number): void {
     const dpitch = camera.rotation.x - prevPitch;
     const k = 0.85;
     const fovScale = 70 / camera.fov;
-    velX = dyaw * k * fovScale;
-    velY = dpitch * k * fovScale * 0.9;
+    velX = dyaw * k * fovScale * blurStrength;
+    velY = dpitch * k * fovScale * 0.9 * blurStrength;
     const len = Math.hypot(velX, velY);
     const maxLen = 0.05;
     if (len > maxLen) {
@@ -1292,7 +1535,7 @@ function render(dt: number): void {
   firstFrame = false;
 
   effects.updatePointScale(viewH * pixelRatio, camera.projectionMatrix.elements[5]);
-  post.render(scene, camera, game.time, velX, velY, { grade, blur });
+  post.render(scene, camera, game.time, velX, velY, { grade, blur, blurStrength });
 }
 
 let lastNow = performance.now();
@@ -1440,6 +1683,7 @@ function startGame(): void {
   hud.classList.remove('hidden');
   if (isMobile) mobileControls.classList.remove('hidden');
   else mobileControls.classList.add('hidden');
+  applyLayout();
   setHintDefault(
     isMobile ? 'Sol joystick: hareket · Sağ ekran: bakış · ATEŞ · ŞARJÖR · BIÇAK' : 'WASD hareket · Fare bakış · Sol tık ateş · R şarjör · F / sağ tık bıçak · Shift koş'
   );
@@ -1461,7 +1705,6 @@ function quitToMenu(): void {
   mobileControls.classList.add('hidden');
   menuEl.classList.remove('hidden');
   menuMain.classList.remove('hidden');
-  menuSettings.classList.add('hidden');
   menuEl.classList.remove('sub');
   if (isLocked()) document.exitPointerLock();
   audio.resume();
@@ -1481,6 +1724,7 @@ function pauseGame(): void {
   pauseTip.textContent = isMobile ? 'Devam etmek için dokun.' : 'Devam etmek için DEVAM ET düğmesine bas. Fare imleci serbest kalır.';
   audio.suspend();
   if (isLocked()) document.exitPointerLock();
+  if (isMobile) mobileControls.classList.add('hidden');
 }
 
 function resumeGame(): void {
@@ -1489,6 +1733,7 @@ function resumeGame(): void {
   audio.uiClick();
   state = 'playing';
   pauseEl.classList.add('hidden');
+  if (isMobile) mobileControls.classList.remove('hidden');
   audio.resume();
   lastNow = performance.now();
   requestLock();
@@ -1506,24 +1751,56 @@ function syncSettingsUI(): void {
 
     b.classList.toggle('active', b.dataset.q === settings.quality);
   }
-  setMb.setAttribute('aria-pressed', String(settings.motionBlur));
+  for (const b of Array.from(setMbLevel.querySelectorAll<HTMLButtonElement>('button'))) {
+    b.classList.toggle('active', parseInt(b.dataset.mb || '-1', 10) === settings.motionBlur);
+  }
+  // mobile button settings only on touch/mobile
+  if (mobileBtnSettings) {
+    mobileBtnSettings.classList.toggle('hidden', !isMobile);
+  }
+  // layout editing state
+  if (btnEditLayout) {
+    btnEditLayout.setAttribute('aria-pressed', String(layoutEditing));
+    btnEditLayout.textContent = layoutEditing ? 'DÜZENLE (AÇIK)' : 'DÜZENLE';
+  }
+  // apply saved layout size/opacity to sliders
+  if (setBtnSize && setBtnSizeVal) {
+    setBtnSize.value = String(btnSizePct);
+    setBtnSizeVal.textContent = String(btnSizePct);
+  }
+  if (setBtnOpacity && setBtnOpacityVal) {
+    setBtnOpacity.value = String(btnOpacityPct);
+    setBtnOpacityVal.textContent = String(btnOpacityPct);
+  }
 }
 
 btnStart.addEventListener('click', () => startGame());
+let settingsReturnTo: 'menu' | 'pause' = 'menu';
+function openSettings(returnTo: 'menu' | 'pause'): void {
+  settingsReturnTo = returnTo;
+  audio.uiClick();
+  syncSettingsUI();
+  if (returnTo === 'menu') menuEl.classList.add('hidden');
+  if (returnTo === 'pause') pauseEl.classList.add('hidden');
+  settingsEl.classList.remove('hidden');
+}
+function closeSettings(): void {
+  audio.uiClick();
+  settingsEl.classList.add('hidden');
+  saveSettings();
+  if (settingsReturnTo === 'menu') menuEl.classList.remove('hidden');
+  if (settingsReturnTo === 'pause') pauseEl.classList.remove('hidden');
+}
+
 btnSettings.addEventListener('click', () => {
   audio.unlock();
   audio.uiClick();
-  menuMain.classList.add('hidden');
-  menuSettings.classList.remove('hidden');
-  menuEl.classList.add('sub');
-  syncSettingsUI();
+  openSettings('menu');
 });
-btnSettingsBack.addEventListener('click', () => {
+btnSettingsBack.addEventListener('click', () => closeSettings());
+btnPauseSettings.addEventListener('click', () => {
   audio.uiClick();
-  menuSettings.classList.add('hidden');
-  menuMain.classList.remove('hidden');
-  menuEl.classList.remove('sub');
-  saveSettings();
+  openSettings('pause');
 });
 btnResume.addEventListener('click', () => resumeGame());
 btnQuit.addEventListener('click', () => quitToMenu());
@@ -1542,6 +1819,37 @@ setSens.addEventListener('input', () => {
   setSensVal.textContent = (settings.sens / 100).toFixed(1);
   saveSettings();
 });
+btnEditLayout.addEventListener('click', () => {
+  layoutEditing = !layoutEditing;
+  mobileControls.classList.toggle('hidden', !layoutEditing && state !== 'playing');
+  mobileControls.classList.toggle('editing', layoutEditing);
+  if (layoutEditing) mobileControls.classList.remove('hidden');
+  syncSettingsUI();
+  audio.uiClick();
+  saveLayout();
+});
+setBtnSize.addEventListener('input', () => {
+  btnSizePct = clamp(parseInt(setBtnSize.value, 10) || 100, 70, 150);
+  setBtnSizeVal.textContent = String(btnSizePct);
+  applyLayout();
+  saveLayout();
+});
+setBtnOpacity.addEventListener('input', () => {
+  btnOpacityPct = clamp(parseInt(setBtnOpacity.value, 10) || 100, 20, 100);
+  setBtnOpacityVal.textContent = String(btnOpacityPct);
+  applyLayout();
+  saveLayout();
+});
+btnResetLayout.addEventListener('click', () => {
+  btnSizePct = 100;
+  btnOpacityPct = 100;
+  for (const id of BTN_IDS) btnPositions[id] = defaultBtnPos(id);
+  applyLayout();
+  saveLayout();
+  syncSettingsUI();
+  audio.uiClick();
+});
+
 setQualityEl.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest('button');
   if (!b || !b.dataset.q) return;
@@ -1552,13 +1860,16 @@ setQualityEl.addEventListener('click', (e) => {
   applyQuality();
   saveSettings();
 });
-setMb.addEventListener('click', () => {
-  settings.motionBlur = !settings.motionBlur;
-  if (settings.motionBlur && settings.quality === 'low') {
-    // motion blur needs the post pipeline, so switch to medium when it is turned on from low
+setMbLevel.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (!b || b.dataset.mb === undefined) return;
+  const lvl = parseInt(b.dataset.mb, 10);
+  if (isNaN(lvl)) return;
+  if (lvl > 0 && settings.quality === 'low') {
     settings.quality = 'medium';
     applyQuality();
   }
+  settings.motionBlur = lvl;
   syncSettingsUI();
   audio.uiClick();
   saveSettings();
@@ -1574,8 +1885,9 @@ document.addEventListener('click', (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
+    if (!settingsEl.classList.contains('hidden')) { closeSettings(); return; }
     if (state === 'paused') resumeGame();
-    else if (state === 'playing' && isMobile) pauseGame();
+    else if (state === 'playing') pauseGame();
   }
 });
 
@@ -1596,6 +1908,7 @@ function boot(): void {
       try {
         syncSettingsUI();
         applyQuality();
+        applyLayout();
         updateHud(0.016);
         // warm up shaders so the first shot does not hitch
         camera.position.set(-2.6, 2.35, 11);
@@ -1632,6 +1945,8 @@ declare global {
       player: typeof player;
       weapon: typeof weapon;
       game: typeof game;
+      inv: typeof inv;
+      pickups: typeof pickups;
       settings: typeof settings;
       zombies: ZombieManager;
       world: World;
@@ -1664,6 +1979,8 @@ window.__sonIsik = {
   player,
   weapon,
   game,
+  inv,
+  pickups,
   settings,
   zombies,
   world,
