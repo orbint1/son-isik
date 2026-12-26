@@ -1,0 +1,29 @@
+name: reassemble
+on:
+  push:
+    paths:
+      - '.github/.reassemble-trigger'
+jobs:
+  reassemble:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: reassemble large files
+        run: |
+          set -e
+          if ls src/style.css.part* >/dev/null 2>&1; then
+            cat src/style.css.part* > src/style.css
+            rm -f src/style.css.part*
+          fi
+          if ls src/main.ts.part* >/dev/null 2>&1; then
+            cat src/main.ts.part* > src/main.ts
+            rm -f src/main.ts.part*
+          fi
+          rm -f .github/.reassemble-trigger
+          git config user.name "reassemble"
+          git config user.email "reassemble@local"
+          git add -A
+          git commit -m "reassemble: large files" || echo "no changes"
+          git push
