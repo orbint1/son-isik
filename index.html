@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#070b0f" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Son Işık</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game"></canvas>
+
+      <!-- ===================== HUD ===================== -->
+      <div id="hud" class="hidden">
+        <div id="hud-top">
+          <div class="hud-box hp-box">
+            <div class="hp-head"><span class="hud-label">CAN</span><span id="hp-num">100</span></div>
+            <div class="hp-bar"><div id="hp-fill"></div></div>
+          </div>
+          <div class="hud-box wave-box">
+            <div class="wave-title">DALGA <span id="wave-num">1</span></div>
+            <div class="wave-score"><span id="score-num">0</span> PUAN</div>
+          </div>
+          <div class="hud-box info-box">
+            <div><span class="hud-label">ZOMBİ</span> <span id="zombie-num">0</span></div>
+            <div><span class="hud-label">ÖLDÜRME</span> <span id="kill-num">0</span></div>
+          </div>
+        </div>
+
+        <div id="crosshair"><i class="c-t"></i><i class="c-b"></i><i class="c-l"></i><i class="c-r"></i><b></b></div>
+        <div id="hitmarker"></div>
+        <div id="announce"></div>
+        <div id="hint"></div>
+
+        <div id="ammo" class="hud-box">
+          <div class="ammo-main"><span id="ammo-mag">12</span><span class="ammo-sep">/</span><span id="ammo-res">60</span></div>
+          <div class="ammo-weapon">TABANCA <span class="ammo-dot">•</span> BIÇAK</div>
+          <div id="reload-hint" class="hidden">ŞARJÖR DEĞİŞİYOR…</div>
+        </div>
+      </div>
+
+      <div id="hurt"></div>
+      <div id="vignette"></div>
+
+      <!-- ===================== MOBILE CONTROLS ===================== -->
+      <div id="mobile-controls" class="hidden">
+        <div id="joy-zone">
+          <div id="joy-base"><div id="joy-knob"></div></div>
+        </div>
+        <div id="touch-buttons">
+          <button id="btn-reload" class="tbtn small" aria-label="Şarjör değiştir">ŞARJÖR</button>
+          <button id="btn-melee" class="tbtn small" aria-label="Yakın dövüş">BIÇAK</button>
+          <button id="btn-fire" class="tbtn fire" aria-label="Ateş et">ATEŞ</button>
+        </div>
+      </div>
+
+      <!-- ===================== MAIN MENU ===================== -->
+      <div id="menu" class="screen">
+        <div class="menu-inner">
+          <div class="title-wrap">
+            <div class="title-glow"></div>
+            <h1 class="game-title">SON IŞIK</h1>
+            <p class="game-sub">Hayatta kalan son ışık, senin elinde.</p>
+          </div>
+          <div id="menu-main" class="menu-block">
+            <button id="btn-start" class="btn primary">OYUNA BAŞLA</button>
+            <button id="btn-settings" class="btn">AYARLAR</button>
+            <p class="menu-note">Zombiler dalgalar halinde gelir. Dayanabildiğin kadar dayan.</p>
+          </div>
+          <div id="menu-settings" class="menu-block hidden">
+            <h2 class="block-title">AYARLAR</h2>
+            <div class="setting-row">
+              <label for="set-volume">Ses</label>
+              <input id="set-volume" type="range" min="0" max="100" step="1" value="80" />
+              <span id="set-volume-val" class="val">80</span>
+            </div>
+            <div class="setting-row">
+              <label for="set-sens">Fare Hassasiyeti</label>
+              <input id="set-sens" type="range" min="20" max="300" step="5" value="100" />
+              <span id="set-sens-val" class="val">1.0</span>
+            </div>
+            <div class="setting-row">
+              <label>Grafik Kalitesi</label>
+              <div class="segmented" id="set-quality">
+                <button data-q="low">Düşük</button>
+                <button data-q="medium">Orta</button>
+                <button data-q="high">Yüksek</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <label for="set-mb">Hareket Bulanıklığı</label>
+              <button id="set-mb" class="toggle" aria-pressed="false"><span></span></button>
+            </div>
+            <p class="setting-tip">Düşük kalitede film renk ayarı ve gölgeler kapanır. Hareket bulanıklığı mobilde varsayılan olarak kapalıdır.</p>
+            <button id="btn-settings-back" class="btn">GERİ</button>
+          </div>
+        </div>
+        <div class="menu-footer">v1.0 · Tek oyunculu · Çevrimdışı oynanabilir</div>
+      </div>
+
+      <!-- ===================== PAUSE ===================== -->
+      <div id="pause" class="screen dim hidden">
+        <div class="pause-inner">
+          <h2 class="block-title">DURAKLATILDI</h2>
+          <button id="btn-resume" class="btn primary">DEVAM ET</button>
+          <button id="btn-quit" class="btn">ANA MENÜ</button>
+          <p class="menu-note" id="pause-tip">Devam etmek için tıkla.</p>
+        </div>
+      </div>
+
+      <!-- ===================== DEATH ===================== -->
+      <div id="death" class="screen dim hidden">
+        <div class="death-inner">
+          <div class="death-skull">☠</div>
+          <h2 class="death-title">IŞIK SÖNDÜ</h2>
+          <p class="death-sub">Karanlık seni yakaladı.</p>
+          <div class="death-stats">
+            <div><span class="stat-label">PUAN</span><span id="death-score" class="stat-value">0</span></div>
+            <div><span class="stat-label">DALGA</span><span id="death-wave" class="stat-value">1</span></div>
+            <div><span class="stat-label">ÖLDÜRME</span><span id="death-kills" class="stat-value">0</span></div>
+          </div>
+          <button id="btn-restart" class="btn primary">TEKRAR DENE</button>
+          <button id="btn-death-menu" class="btn">ANA MENÜ</button>
+        </div>
+      </div>
+
+      <!-- ===================== LOADING ===================== -->
+      <div id="loading" class="screen">
+        <div class="loading-inner">
+          <div class="loading-title">SON IŞIK</div>
+          <div class="loading-bar"><div id="loading-fill"></div></div>
+          <div id="loading-text" class="loading-text">Karanlık hazırlanıyor…</div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
