@@ -4,20 +4,20 @@ Tek oyunculu, çevrimdışı oynanabilir bir hayatta kalma FPS'si. Tarayıcıda 
 
 ## Oynanış
 
-- **Hareket:** WASD (mobilde sanal joystick)
-- **Bakış:** Fare (mobilde sürükle)
+- **Hareket:** WASD (mobİlde sanal joystick)
+- **Bakış:** Fare (mobİlde sürükle)
 - **Ateş:** Sol tık / dokunma
 - **Yakın dövüş:** V
 - **Şarjör değiştir:** R
 - **Yemek / Su / İlaç:** mobilde hızlı düğmeler; masaüstünde envanter otomatik
-- **Duraklat:** ESC (mobilde)
+- **Duraklat:** ESC (mobİlde)
 
 ## Sistemler
 
 - Can, açlık ve susuzluk barları
 - Dalgalar halinde gelen zombiler (walker, runner, brute)
 - Kaynak toplama: yiyecek, su, ilaç, mermi
-- XP/seviye sistemi: zombi öldürme, esya toplama, gece atlatma ile XP; seviye arttıkça max can artar
+- XP/seviye sistemi: zombi öldürme, eşya toplama, gece atlatma ile XP; seviye arttıkça max can artar
 - Gece/gündüz döngüsü, gece zombileri güçlenir
 - Ses: prosedürel (Web Audio)
 - Grafik kalitesi ayarı (düşük/orta/yüksek) ve hareket bulanıklığı
@@ -40,7 +40,7 @@ npm run build
 
 Çıktı `dist/` klasörüne yazılır.
 
-## Teknik
+## Teknoloji
 
 - Vite + TypeScript + Three.js
 - Modüler yapı: `src/*.ts`
@@ -53,4 +53,4 @@ Ayarlar `localStorage` (`son-isik-settings-v1`) içinde, en iyi seviye kaydı `s
 
 ## Lisans
 
-Kişisel proje.
+© 2026 OrBint. Tüm hakları saklıdır.
