@@ -80,6 +80,7 @@ const GRADE_FRAG = /* glsl */ `
 export interface PostOptions {
   grade: boolean;
   blur: boolean;
+  blurStrength?: number; // 0..1
 }
 
 /**
@@ -191,7 +192,8 @@ export class PostFX {
       this.blurMat.uniforms.tCurrent.value = srcTex;
       this.blurMat.uniforms.tPrev.value = prev.texture;
       this.blurMat.uniforms.uVel.value.set(velX, velY);
-      this.blurMat.uniforms.uPrev.value = this.prevValid ? 0.32 : 0.0;
+      const strength = opts.blurStrength ?? 1;
+      this.blurMat.uniforms.uPrev.value = this.prevValid ? 0.32 * strength : 0.0;
       this.quad.material = this.blurMat;
       r.setRenderTarget(dst);
       r.render(this.quadScene, this.quadCam);
