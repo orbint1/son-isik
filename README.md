@@ -1,27 +1,56 @@
 # Son Işık
 
-Tarayıcıda çalışan tek oyunculu, düşük poligonlu açık dünya hayatta kalma oyunu.
+Tek oyunculu, çevrimdışı oynanabilir bir hayatta kalma FPS'si. Tarayıcıda çalışır; kurulum veya sunucu gerektirmez.
 
 ## Oynanış
-- WASD ile hareket, Shift sprint, Ctrl eğil.
-- Fare ile bak, sol tık ateş, sağ tık yakın dövüş.
-- E/Q/H: ye / iç / ilaç kullan.
-- R: şarjör değiştir. Esc: duraklat.
-- Zombiler çevrede pusuda; koşma ve ateş sesi onları çeker.
-- Can, açlık ve susuzluk barları hayatta kalmak için yönetilmeli.
-- XP ile seviye atlanır; en iyi seviye kaydı saklanır.
+
+- **Hareket:** WASD (mobilde sanal joystick)
+- **Bakış:** Fare (mobilde sürükle)
+- **Ateş:** Sol tık / dokunma
+- **Yakın dövüş:** V
+- **Şarjör değiştir:** R
+- **Yemek / Su / İlaç:** mobilde hızlı düğmeler; masaüstünde envanter otomatik
+- **Duraklat:** ESC (mobilde)
+
+## Sistemler
+
+- Can, açlık ve susuzluk barları
+- Dalgalar halinde gelen zombiler (walker, runner, brute)
+- Kaynak toplama: yiyecek, su, ilaç, mermi
+- XP/seviye sistemi: zombi öldürme, esya toplama, gece atlatma ile XP; seviye arttıkça max can artar
+- Gece/gündüz döngüsü, gece zombileri güçlenir
+- Ses: prosedürel (Web Audio)
+- Grafik kalitesi ayarı (düşük/orta/yüksek) ve hareket bulanıklığı
+- Mobil dokunmatik kontroller
 
 ## Çalıştırma
+
 ```bash
 npm install
 npm run dev
 ```
 
+Tarayıcıda `http://localhost:5173` açılır.
+
 ## Derleme
+
 ```bash
 npm run build
 ```
 
-## Notlar
-- Tüm sesler Web Audio ile üretildir, harici dosya/CDN yok.
-- `base: './'` ve `wrangler.jsonc` korunur.
+Çıktı `dist/` klasörüne yazılır.
+
+## Teknik
+
+- Vite + TypeScript + Three.js
+- Modüler yapı: `src/*.ts`
+- Harici CDN yok; tüm varlıklar prosedürel üretilir
+- `base: './'` ile göreceli yollar; GitHub Pages / Cloudflare Pages uyumlu
+
+## Kayıt
+
+Ayarlar `localStorage` (`son-isik-settings-v1`) içinde, en iyi seviye kaydı `son-isik-best-level` içinde saklanır.
+
+## Lisans
+
+Kişisel proje.
