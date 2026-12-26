@@ -1,0 +1,472 @@
+import './style.css';
+import * as THREE from 'three';
+import { buildWorld, type World } from './world';
+import { Effects } from './effects';
+import { PostFX } from './postfx';
+import { AudioSys } from './audio';
+import { ZombieManager, type Zombie, type ZombieKind } from './zombies';
+import { raycastSolids, resolveCircle, isFree, type Quality } from './core';
+import { setTextureAnisotropy, softDotTexture } from './textures';
+import { cylGeo } from './geo';
+import { clamp, damp, lerp } from './rng';
+
+// ============================================================================
+// Helpers & settings
+// ============================================================================
+const $id = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+const params = new URLSearchParams(location.search);
+const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches);
+const isMobile = params.get('mobile') === '1' || (isTouchDevice && params.get('mobile') !== '0');
+
+interface Settings {
+  volume: number;
+  sens: number;
+  quality: Quality;
+  motionBlur: boolean;
+}
+
+const SETTINGS_KEY = 'son-isik-settings-v1';
+const defaultSettings: Settings = {
+  volume: 80,
+  sens: 100,
+  quality: isMobile ? 'medium' : 'high',
+  motionBlur: !isMobile,
+};
+const settings: Settings = { ...defaultSettings };
+try {
+  const raw = localStorage.getItem(SETTINGS_KEY);
+  if (raw) {
+    const p = JSON.parse(raw) as Partial<Settings>;
+    if (typeof p.volume === 'number') settings.volume = clamp(p.volume, 0, 100);
+    if (typeof p.sens === 'number') settings.sens = clamp(p.sens, 20, 300);
+    if (p.quality === 'low' || p.quality === 'medium' || p.quality === 'high') settings.quality = p.quality;
+    if (typeof p.motionBlur === 'boolean') settings.motionBlur = p.motionBlur;
+  }
+} catch {
+  /* ignore corrupt storage */
+}
+function saveSettings(): void {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    /* storage may be unavailable (private mode) */
+  }
+}
+
+// ============================================================================
+// DOM
+// ============================================================================
+const app = $id<HTMLDivElement>('app');
+const canvas = $id<HTMLCanvasElement>('game');
+const hud = $id<HTMLDivElement>('hud');
+const hpFill = $id<HTMLDivElement>('hp-fill');
+const hpNum = $id<HTMLSpanElement>('hp-num');
+const hpBox = hpFill.closest('.hp-box') as HTMLDivElement;
+const levelNum = $id<HTMLSpanElement>('level-num');
+const xpFill = $id<HTMLDivElement>('xp-fill');
+const killNum = $id<HTMLSpanElement>('kill-num');
+const ammoMag = $id<HTMLSpanElement>('ammo-mag');
+const ammoRes = $id<HTMLSpanElement>('ammo-res');
+const reloadHint = $id<HTMLDivElement>('reload-hint');
+const crosshair = $id<HTMLDivElement>('crosshair');
+const hitmarker = $id<HTMLDivElement>('hitmarker');
+const announceEl = $id<HTMLDivElement>('announce');
+const hintEl = $id<HTMLDivElement>('hint');
+const hurtEl = $id<HTMLDivElement>('hurt');
+const vignetteEl = $id<HTMLDivElement>('vignette');
+const mobileControls = $id<HTMLDivElement>('mobile-controls');
+const joyZone = $id<HTMLDivElement>('joy-zone');
+const joyBase = $id<HTMLDivElement>('joy-base');
+const joyKnob = $id<HTMLDivElement>('joy-knob');
+const btnFire = $id<HTMLButtonElement>('btn-fire');
+const btnReload = $id<HTMLButtonElement>('btn-reload');
+const btnMelee = $id<HTMLButtonElement>('btn-melee');
+const btnEat = $id<HTMLButtonElement>('btn-eat');
+const btnDrink = $id<HTMLButtonElement>('btn-drink');
+const btnHeal = $id<HTMLButtonElement>('btn-heal');
+const hungerFill = $id<HTMLDivElement>('hunger-fill');
+const thirstFill = $id<HTMLDivElement>('thirst-fill');
+const invFoodEl = $id<HTMLSpanElement>('inv-food');
+const invWaterEl = $id<HTMLSpanElement>('inv-water');
+const invMedEl = $id<HTMLSpanElement>('inv-med');
+const menuEl = $id<HTMLDivElement>('menu');
+const menuMain = $id<HTMLDivElement>('menu-main');
+const menuSettings = $id<HTMLDivElement>('menu-settings');
+const pauseEl = $id<HTMLDivElement>('pause');
+const deathEl = $id<HTMLDivElement>('death');
+const loadingEl = $id<HTMLDivElement>('loading');
+const loadingFill = $id<HTMLDivElement>('loading-fill');
+const loadingText = $id<HTMLDivElement>('loading-text');
+const btnStart = $id<HTMLButtonElement>('btn-start');
+const btnSettings = $id<HTMLButtonElement>('btn-settings');
+const btnSettingsBack = $id<HTMLButtonElement>('btn-settings-back');
+const btnResume = $id<HTMLButtonElement>('btn-resume');
+const btnQuit = $id<HTMLButtonElement>('btn-quit');
+const btnRestart = $id<HTMLButtonElement>('btn-restart');
+const btnDeathMenu = $id<HTMLButtonElement>('btn-death-menu');
+const setVolume = $id<HTMLInputElement>('set-volume');
+const setVolumeVal = $id<HTMLSpanElement>('set-volume-val');
+const setSens = $id<HTMLInputElement>('set-sens');
+const setSensVal = $id<HTMLSpanElement>('set-sens-val');
+const setQualityEl = $id<HTMLDivElement>('set-quality');
+const setMb = $id<HTMLButtonElement>('set-mb');
+const pauseTip = $id<HTMLParagraphElement>('pause-tip');
+const deathLevel = $id<HTMLSpanElement>('death-level');
+const deathXp = $id<HTMLSpanElement>('death-xp');
+const deathWave = $id<HTMLSpanElement>('death-wave');
+const deathKills = $id<HTMLSpanElement>('death-kills');
+
+if (isMobile) app.classList.add('mobile');
+vignetteEl.classList.toggle('hidden', settings.quality === 'low');
+
+// ============================================================================
+// Renderer / scene / camera
+// ============================================================================
+type State = 'loading' | 'menu' | 'playing' | 'paused' | 'dead';
+let state: State = 'loading';
+
+let viewW = window.innerWidth;
+let viewH = window.innerHeight;
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false, alpha: false });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.22;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = settings.quality !== 'low';
+renderer.shadowMap.type = THREE.PCFShadowMap;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(72, viewW / viewH, 0.05, 190);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+
+setTextureAnisotropy(Math.min(4, renderer.capabilities.getMaxAnisotropy()));
+
+// world + effects + audio + post + zombies
+const world: World = buildWorld(scene, settings.quality);
+const effects = new Effects(scene, world.heightAt);
+effects.setQuality(settings.quality);
+const audio = new AudioSys();
+audio.setVolume(settings.volume / 100);
+const post = new PostFX(renderer);
+
+// ============================================================================
+// Game state
+// ============================================================================
+const START = { x: 0.4, z: 7.2, yaw: 0, pitch: -0.02 };
+
+const player = {
+  x: START.x,
+  y: 0,
+  z: START.z,
+  yaw: START.yaw,
+  pitch: START.pitch,
+  hp: 100,
+  maxHp: 100,
+  hunger: 100,
+  thirst: 100,
+  radius: 0.4,
+  eye: 1.68,
+  bobT: 0,
+  bob: 0,
+  speed: 0,
+  sprint: 0,
+  stepDist: 0,
+  alive: true,
+};
+
+const inv = { food: 0, water: 0, med: 0 };
+
+const weapon = {
+  mag: 12,
+  magSize: 12,
+  reserve: 60,
+  maxReserve: 120,
+  fireCd: 0,
+  fireRate: 0.27,
+  reloadT: 0,
+  reloading: false,
+  reloadTime: 1.5,
+  meleeCd: 0,
+  meleeT: 0,
+  meleeHitT: -1,
+  kick: 0,
+  triggerHeld: false,
+  triggerPressed: false,
+  autoReloadT: -1,
+};
+
+const game = {
+  time: 0,
+  runTime: 0,
+  xp: 0,
+  totalXp: 0,
+  level: 1,
+  kills: 0,
+  deathT: 0,
+  deathShown: false,
+  bestLevel: 1,
+  nightsSurvived: 0,
+  hitmarkerT: 0,
+  hurtFlash: 0,
+  shake: 0,
+  shakeT: 0,
+};
+try {
+  game.bestLevel = parseInt(localStorage.getItem('son-isik-best-level') || '1', 10) || 1;
+} catch {
+  game.bestLevel = 1;
+}
+
+// ============================================================================
+// XP / level constants (single source of truth)
+// ============================================================================
+const XP_WALKER = 10;
+const XP_RUNNER = 15;
+const XP_BRUTE = 35;
+const XP_HEADSHOT = 5;
+const XP_PICKUP = 2;
+const XP_NIGHT = 25;
+const NIGHT_LENGTH = 120;
+const XP_BASE = 80;
+const XP_PER_LEVEL = 60;
+function xpToNext(level: number): number {
+  return XP_BASE + (level - 1) * XP_PER_LEVEL;
+}
+
+
+const zombies = new ZombieManager(
+  scene,
+  effects,
+  audio,
+  {
+    onKill: (z, head) => {
+      game.kills++;
+      const base = z.kind === 'walker' ? XP_WALKER : z.kind === 'runner' ? XP_RUNNER : XP_BRUTE;
+      addXp(base + (head ? XP_HEADSHOT : 0));
+      maybeDrop(z);
+    },
+    onGroan: (z, vol) => audio.groan(z.kind, vol),
+    onDeathSound: () => {},
+  },
+  settings.quality !== 'low'
+) ;
+
+// ============================================================================
+// Viewmodel (pistol + knife) parented to the camera
+// ============================================================================
+const gunMetal = new THREE.MeshStandardMaterial({ color: 0x3c424b, roughness: 0.36, metalness: 0.8 });
+const gunPolymer = new THREE.MeshStandardMaterial({ color: 0x1d2026, roughness: 0.7, metalness: 0.05 });
+// faint cool fill light so the weapon always reads against the night
+const viewLight = new THREE.PointLight(0xc2d4ea, 1.5, 3.4, 2);
+viewLight.position.set(0.18, 0.12, 0.08);
+camera.add(viewLight);
+const bladeMat = new THREE.MeshStandardMaterial({ color: 0xc4c9d0, roughness: 0.22, metalness: 0.95 });
+const woodGrip = new THREE.MeshStandardMaterial({ color: 0x5a3a24, roughness: 0.65, metalness: 0.05 });
+
+function part(parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): THREE.Mesh {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.rotation.set(rx, ry, rz);
+  parent.add(m);
+  return m;
+}
+
+const gunGroup = new THREE.Group();
+const gunBase = new THREE.Vector3(0.235, -0.215, -0.44);
+gunGroup.position.copy(gunBase);
+camera.add(gunGroup);
+{
+  // slide
+  part(gunGroup, new THREE.BoxGeometry(0.04, 0.046, 0.245), gunMetal, 0, 0.034, -0.075);
+  part(gunGroup, new THREE.BoxGeometry(0.043, 0.012, 0.03), gunMetal, 0, 0.06, 0.03);
+  part(gunGroup, new THREE.BoxGeometry(0.009, 0.015, 0.014), gunMetal, 0, 0.066, -0.188);
+  for (let i = 0; i < 4; i++) part(gunGroup, new THREE.BoxGeometry(0.042, 0.034, 0.006), gunPolymer, 0, 0.032, 0.022 + i * 0.012);
+  // barrel + muzzle
+  part(gunGroup, cylGeo(0.011, 0.011, 0.06, 10), gunMetal, 0, 0.036, -0.21, Math.PI / 2, 0, 0);
+  part(gunGroup, new THREE.BoxGeometry(0.03, 0.024, 0.035), gunPolymer, 0, 0.018, -0.2);
+  // frame, trigger guard, trigger
+  part(gunGroup, new THREE.BoxGeometry(0.038, 0.032, 0.15), gunPolymer, 0, 0.0, -0.035);
+  part(gunGroup, new THREE.BoxGeometry(0.034, 0.008, 0.075), gunPolymer, 0, -0.045, -0.012);
+  part(gunGroup, new THREE.BoxGeometry(0.008, 0.026, 0.012), gunMetal, 0, -0.028, -0.005, 0.3, 0, 0);
+  // grip
+  part(gunGroup, new THREE.BoxGeometry(0.04, 0.13, 0.062), woodGrip, 0, -0.088, 0.036, 0.24, 0, 0);
+  part(gunGroup, new THREE.BoxGeometry(0.044, 0.02, 0.068), gunMetal, 0, -0.155, 0.052, 0.24, 0, 0);
+  // front sight rail hint
+  part(gunGroup, new THREE.BoxGeometry(0.02, 0.008, 0.16), gunPolymer, 0, 0.014, -0.14);
+}
+const gunMag = part(gunGroup, new THREE.BoxGeometry(0.032, 0.115, 0.05), gunMetal, 0, -0.1, 0.03, 0.24, 0, 0);
+const muzzleObj = new THREE.Object3D();
+muzzleObj.position.set(0, 0.036, -0.25);
+gunGroup.add(muzzleObj);
+gunGroup.traverse((o) => {
+  if ((o as THREE.Mesh).isMesh) {
+    o.frustumCulled = false;
+    o.renderOrder = 10;
+  }
+});
+
+const knifeGroup = new THREE.Group();
+knifeGroup.visible = false;
+camera.add(knifeGroup);
+part(knifeGroup, new THREE.BoxGeometry(0.03, 0.05, 0.12), woodGrip, 0, 0, 0.03);
+part(knifeGroup, new THREE.BoxGeometry(0.075, 0.018, 0.022), gunMetal, 0, 0, -0.035);
+part(knifeGroup, new THREE.BoxGeometry(0.012, 0.038, 0.25), bladeMat, 0, 0.004, -0.17);
+part(knifeGroup, cylGeo(0.001, 0.026, 0.07, 4), bladeMat, 0, 0.004, -0.33, -Math.PI / 2, 0, 0);
+knifeGroup.traverse((o) => {
+  if ((o as THREE.Mesh).isMesh) {
+    o.frustumCulled = false;
+    o.renderOrder = 10;
+  }
+});
+
+// short-lived light for the muzzle flash
+const muzzleLight = new THREE.PointLight(0xffc47a, 0, 11, 2);
+scene.add(muzzleLight);
+let muzzleLightT = 0;
+
+// ============================================================================
+// Pickups
+// ============================================================================
+type PickupKind = 'ammo' | 'med' | 'food' | 'water';
+interface Pickup {
+  kind: PickupKind;
+  group: THREE.Group;
+  x: number;
+  z: number;
+  t: number;
+}
+const pickups: Pickup[] = [];
+const pickupAmmoMat = new THREE.MeshStandardMaterial({ color: 0x4a5a38, roughness: 0.55, metalness: 0.45 });
+const pickupMedMat = new THREE.MeshStandardMaterial({ color: 0xd6d8d2, roughness: 0.6, metalness: 0.05 });
+const pickupStripeMat = new THREE.MeshStandardMaterial({ color: 0x2a2205, emissive: 0xffc040, emissiveIntensity: 1.3, roughness: 0.5 });
+const pickupCrossMat = new THREE.MeshStandardMaterial({ color: 0x300505, emissive: 0xff3a2a, emissiveIntensity: 1.5, roughness: 0.5 });
+const pickupGlowMat = new THREE.SpriteMaterial({ map: softDotTexture(), color: 0xffd27a, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+
+function spawnPickup(kind: PickupKind, x: number, z: number): void {
+  // keep pickups out of walls
+  const p = { x, z };
+  resolveCircle(p, 0.5, world.colliders);
+  const g = new THREE.Group();
+  if (kind === 'ammo') {
+    part(g, new THREE.BoxGeometry(0.36, 0.2, 0.24), pickupAmmoMat, 0, 0, 0);
+    part(g, new THREE.BoxGeometry(0.38, 0.035, 0.26), pickupStripeMat, 0, 0.03, 0);
+    part(g, new THREE.BoxGeometry(0.38, 0.035, 0.26), pickupStripeMat, 0, -0.045, 0);
+    part(g, new THREE.BoxGeometry(0.05, 0.05, 0.06), gunMetal, 0, 0.12, 0);
+  } else if (kind === 'med') {
+    part(g, new THREE.BoxGeometry(0.34, 0.25, 0.22), pickupMedMat, 0, 0, 0);
+    part(g, new THREE.BoxGeometry(0.2, 0.06, 0.012), pickupCrossMat, 0, 0, 0.115);
+    part(g, new THREE.BoxGeometry(0.06, 0.2, 0.012), pickupCrossMat, 0, 0, 0.115);
+    part(g, new THREE.BoxGeometry(0.012, 0.06, 0.2), pickupCrossMat, 0.175, 0, 0);
+    part(g, new THREE.BoxGeometry(0.012, 0.2, 0.06), pickupCrossMat, 0.175, 0, 0);
+  } else if (kind === 'food') {
+    part(g, new THREE.BoxGeometry(0.3, 0.2, 0.2), new THREE.MeshStandardMaterial({ color: 0x8a5a2a, roughness: 0.7 }), 0, 0, 0);
+    part(g, new THREE.BoxGeometry(0.32, 0.05, 0.22), new THREE.MeshStandardMaterial({ color: 0x5a3a1a, roughness: 0.8 }), 0, 0.12, 0);
+  } else {
+    part(g, new THREE.CylinderGeometry(0.12, 0.12, 0.3, 10), new THREE.MeshStandardMaterial({ color: 0x3a6a8a, roughness: 0.4, metalness: 0.3 }), 0, 0, 0);
+    part(g, new THREE.CylinderGeometry(0.1, 0.1, 0.05, 10), new THREE.MeshStandardMaterial({ color: 0x88b8d0, roughness: 0.3 }), 0, 0.18, 0);
+  }
+  const glow = new THREE.Sprite(pickupGlowMat);
+  glow.scale.setScalar(1.5);
+  g.add(glow);
+  g.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false;
+  });
+  scene.add(g);
+  pickups.push({ kind, group: g, x: p.x, z: p.z, t: 0 });
+}
+
+function removePickupAt(i: number): void {
+  const p = pickups[i];
+  scene.remove(p.group);
+  p.group.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh) m.geometry.dispose();
+  });
+  pickups.splice(i, 1);
+}
+
+function clearPickups(): void {
+  for (let i = pickups.length - 1; i >= 0; i--) removePickupAt(i);
+}
+
+function maybeDrop(z: Zombie): void {
+  const r = Math.random();
+  if (r < 0.22) {
+    spawnPickup('ammo', z.pos.x, z.pos.z);
+  } else if (r < 0.32) {
+    spawnPickup('med', z.pos.x, z.pos.z);
+  } else if (r < 0.44) {
+    spawnPickup('food', z.pos.x, z.pos.z);
+  } else if (r < 0.56) {
+    spawnPickup('water', z.pos.x, z.pos.z);
+  }
+}
+
+function updatePickups(dt: number, time: number): void {
+  for (let i = pickups.length - 1; i >= 0; i--) {
+    const p = pickups[i];
+    p.t += dt;
+    if (p.t > 50) {
+      removePickupAt(i);
+      continue;
+    }
+    const gy = world.heightAt(p.x, p.z);
+    p.group.position.set(p.x, gy + 0.5 + Math.sin(time * 2.2 + p.x) * 0.08, p.z);
+    p.group.rotation.y = time * 1.3 + p.x;
+    const dx = player.x - p.x;
+    const dz = player.z - p.z;
+    if (state === 'playing' && dx * dx + dz * dz < 1.7) {
+      if (p.kind === 'ammo') {
+        if (weapon.reserve >= weapon.maxReserve) continue;
+        weapon.reserve = Math.min(weapon.maxReserve, weapon.reserve + 18);
+        audio.pickup(false);
+        toast('+18 MERMİ');
+        addXp(XP_PICKUP);
+      } else if (p.kind === 'med') {
+        inv.med++;
+        audio.pickup(true);
+        toast('+1 İLAÇ');
+        addXp(XP_PICKUP);
+      } else if (p.kind === 'food') {
+        inv.food++;
+        audio.pickup(true);
+        toast('+1 YİYECEK');
+        addXp(XP_PICKUP);
+      } else if (p.kind === 'water') {
+        inv.water++;
+        audio.pickup(true);
+        toast('+1 SU');
+        addXp(XP_PICKUP);
+      }
+      removePickupAt(i);
+    }
+  }
+}
+
+// ============================================================================
+// Input
+// ============================================================================
+const keys = new Set<string>();
+const joy = { active: false, id: -1, x: 0, y: 0 };
+const look = { active: false, id: -1, lastX: 0, lastY: 0 };
+const lookSway = { x: 0, y: 0 };
+let hintDefault = isMobile
+  ? 'Sol joystick: hareket · Sağ ekran: bakış · ATEŞ · ŞARJÖR · BIÇAK'
+  : 'WASD hareket · Fare bakış · Sol tık ateş · R şarjör · F / sağ tık bıçak · Shift koş';
+let hintT = 0;
+let hintPersist = true;
+
+function toast(text: string): void {
+  hintEl.textContent = text;
+  hintEl.style.opacity = '1';
+  hintT = 1.5;
+}
+
+function setHintDefault(t: string): void {
+  hintDefault = t;
+  if (hintT <= 0) hintEl.textContent = t;
+}
+
+function requestL
