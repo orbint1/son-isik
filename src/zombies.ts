@@ -59,14 +59,17 @@ let sharedGeo: ZombieGeo | null = null;
 
 function zombieGeo(): ZombieGeo {
   if (sharedGeo) return sharedGeo;
+  // All geometry is in "upper body" local space (origin = waist for torso/head/arms, hip for legs).
   const torso = merge([
     flat(boxGeo(0.5, 0.62, 0.3, 1).translate(0, 0.33, 0.02)),
     flat(boxGeo(0.58, 0.2, 0.32, 1).translate(0, 0.58, 0.02)),
+    // ripped shirt hem / belly
     flat(boxGeo(0.44, 0.16, 0.26, 1).translate(0, 0.02, 0.03)),
   ]);
   const head = merge([
     flat(sphereGeo(0.165, 12, 10).scale(0.95, 1.12, 1.0).translate(0, 0.83, 0.05)),
     flat(boxGeo(0.17, 0.085, 0.13, 1).translate(0, 0.735, 0.14)),
+    // neck
     flat(boxGeo(0.15, 0.14, 0.15, 1).translate(0, 0.66, 0.03)),
   ]);
   const eyes = merge([
@@ -147,6 +150,7 @@ export class Zombie {
   wanderZ: number;
   wanderTimer: number;
   aggroTimer: number = 0;
+  // parts
   private upper: THREE.Group;
   private armL: THREE.Group;
   private armR: THREE.Group;
@@ -186,6 +190,7 @@ export class Zombie {
       return mesh;
     };
 
+    // legs hang from the hips (group origin is ground level)
     this.legL = mk(geo.leg, m.pants, this.group);
     this.legL.position.set(-0.135, 0.9, 0);
     this.legR = mk(geo.leg, m.pants, this.group);
@@ -208,6 +213,7 @@ export class Zombie {
     this.upper.add(this.armR);
     mk(geo.arm, m.shirt, this.armR);
 
+    // bulk up the brute torso a little
     if (kind === 'brute') {
       this.upper.scale.set(1.12, 1.0, 1.1);
       this.armL.position.x = -0.36;
@@ -225,6 +231,7 @@ export class Zombie {
     return Math.cos(this.yaw);
   }
 
+  /** Head / chest / leg spheres in world space for bullet tests. */
   hitTest(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): { t: number; head: boolean } | null {
     const w = this.def.width;
     const h = this.def.height;
@@ -262,6 +269,7 @@ export class Zombie {
         this.group.position.y = this.pos.y + 0.1 * e;
         if (k >= 1) this.fallen = true;
       }
+      // limbs relax
       this.armL.rotation.x += (-0.5 - this.armL.rotation.x) * Math.min(1, dt * 6);
       this.armR.rotation.x += (-0.4 - this.armR.rotation.x) * Math.min(1, dt * 6);
       return;
@@ -271,6 +279,7 @@ export class Zombie {
     const dz = pz - this.pos.z;
     const dist = Math.hypot(dx, dz) || 0.0001;
 
+    // aggro bookkeeping
     if (noisePulse && dist < 34) this.aggroTimer = Math.max(this.aggroTimer, 7);
     if (playerSpeed > 4.0 && dist < 19) this.aggroTimer = Math.max(this.aggroTimer, 4);
     if (dist < 7.5) this.aggroTimer = Math.max(this.aggroTimer, 3);
@@ -278,15 +287,18 @@ export class Zombie {
     const chasing = this.aggroTimer > 0 || dist < 6;
     if (chasing) this.mode = 'chase';
     else if (this.mode === 'chase') {
+      // deaggro once the player is far enough
       if (dist > 24) this.mode = 'wander';
     } else {
       this.mode = 'wander';
     }
 
+    // stagger / knockback
     if (this.staggerT > 0) {
       this.staggerT -= dt;
       this.lunge += (0 - this.lunge) * Math.min(1, dt * 10);
     } else if (chasing) {
+      // turn toward the player
       const targetYaw = Math.atan2(dx, dz);
       const d = angleDelta(this.yaw, targetYaw);
       this.yaw += clamp(d, -5.5 * dt, 5.5 * dt);
@@ -308,16 +320,19 @@ export class Zombie {
           this.attackCd = def.attackCooldown * (0.9 + Math.random() * 0.25);
           this.hitDone = false;
         } else if (dist > def.attackRange * 0.86) {
+          // chase
           const vx = (dx / dist) * this.speed;
           const vz = (dz / dist) * this.speed;
           this.pos.x += vx * dt;
           this.pos.z += vz * dt;
+          // gentle sideways wobble so a pack does not stack into a single line
           const wob = Math.sin(time * 0.9 + this.phase) * 0.35;
           this.pos.x += -dz / dist * wob * dt;
           this.pos.z += dx / dist * wob * dt;
         }
       }
     } else {
+      // wander slowly around home
       this.attackCd -= dt;
       this.lunge += (0 - this.lunge) * Math.min(1, dt * 10);
       this.wanderTimer -= dt;
@@ -340,6 +355,7 @@ export class Zombie {
       }
     }
 
+    // knockback impulse
     if (Math.abs(this.kx) + Math.abs(this.kz) > 0.02) {
       this.pos.x += this.kx * dt;
       this.pos.z += this.kz * dt;
@@ -352,6 +368,7 @@ export class Zombie {
     const gy = heightAt(this.pos.x, this.pos.z);
     this.pos.y += (gy - this.pos.y) * Math.min(1, dt * 12);
 
+    // animation
     const moving = this.attackT <= 0 && this.staggerT <= 0;
     const sp = moving ? this.speed : this.speed * 0.25;
     this.walkT += dt * sp * 2.5;
@@ -388,6 +405,7 @@ export interface ZombieEvents {
   onDeathSound(z: Zombie, volume: number): void;
 }
 
+/** Owns all live zombies, their spawn, separation, hit tests and rendering setup. */
 export class ZombieManager {
   private scene: THREE.Scene;
   private effects: Effects;
@@ -433,6 +451,7 @@ export class ZombieManager {
         list.splice(i, 1);
         continue;
       }
+      // groans
       if (!z.dead) {
         z.groanT -= dt;
         if (z.groanT <= 0) {
@@ -443,6 +462,7 @@ export class ZombieManager {
         }
       }
     }
+    // separation between zombies
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
       if (a.dead) continue;
@@ -469,6 +489,7 @@ export class ZombieManager {
     }
   }
 
+  /** Nearest zombie hit by a ray (alive ones only). */
   raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): ZombieHit | null {
     let best: ZombieHit | null = null;
     for (const z of this.list) {
@@ -479,6 +500,7 @@ export class ZombieManager {
     return best;
   }
 
+  /** Applies bullet / melee damage at a world point. Returns true when the zombie died. */
   hit(z: Zombie, dmg: number, dirX: number, dirY: number, dirZ: number, head: boolean, hitPoint: THREE.Vector3, knock: number): boolean {
     if (z.dead) return false;
     z.hp -= dmg;
@@ -509,6 +531,7 @@ export class ZombieManager {
     return killed;
   }
 
+  /** Cone melee attack. Returns the number of zombies hit. */
   melee(origin: THREE.Vector3, fx: number, fz: number, range: number, cosCone: number, dmg: number): number {
     let hits = 0;
     for (const z of this.list) {
