@@ -1,0 +1,527 @@
+  muzzleLight.intensity = Math.max(0, 26 * (muzzleLightT / 0.07));
+  } else {
+    muzzleLight.intensity = 0;
+  }
+
+  // ------------------------------------------------ zombies
+  zombies.update(dt, time, player, player.speed, false, world.colliders, world.heightAt, (z, dmg) => {
+    if (state !== 'playing') return;
+    const d = Math.hypot(z.pos.x - player.x, z.pos.z - player.z);
+    audio.zombieAttack(z.kind, clamp(1 - d / 26, 0.1, 1));
+    damagePlayer(dmg, z.pos.x, z.pos.z);
+  });
+  // keep corpses below the player's feet on slopes (they settle at spawn height)
+
+  // ------------------------------------------------ survival decay
+  if (state === 'playing') {
+    player.hunger = Math.max(0, player.hunger - 0.45 * dt);
+    player.thirst = Math.max(0, player.thirst - 0.7 * dt);
+    if (player.hunger <= 0 || player.thirst <= 0) {
+      damagePlayer(1.6 * dt, player.x + Math.sin(player.yaw), player.z + Math.cos(player.yaw));
+    }
+  }
+
+  // ------------------------------------------------ pickups
+  updatePickups(dt, time);
+
+  // ------------------------------------------------ viewmodel animation
+  updateViewModel(dt);
+
+  // ------------------------------------------------ HUD timers
+  if (annT > 0) {
+    annT -= dt;
+    if (annT <= 0) announceEl.classList.remove('show');
+  }
+  if (hintT > 0) {
+    hintT -= dt;
+    if (hintT <= 0) {
+      hintEl.textContent = hintDefault;
+      hintEl.style.opacity = '0.82';
+    }
+  }
+  hintPersist = game.runTime < 16 || hintT > 0;
+}
+
+function updateViewModel(dt: number): void {
+  const moveAmt = clamp(player.speed / 3.7, 0, 1);
+  const bobX = Math.cos(player.bobT) * 0.007 * moveAmt;
+  const bobY = Math.sin(player.bobT * 2) * 0.006 * moveAmt;
+
+  let gunDip = 0;
+  let gunRoll = 0;
+  if (weapon.reloading) {
+    const p = 1 - weapon.reloadT / weapon.reloadTime;
+    const e = Math.sin(clamp(p * 1.08, 0, 1) * Math.PI);
+    gunDip = e * 0.16;
+    gunRoll = e * 0.55;
+    gunMag.position.y = -0.1 - Math.sin(clamp((p - 0.12) / 0.62, 0, 1) * Math.PI) * 0.18;
+  } else {
+    gunMag.position.y = damp(gunMag.position.y, -0.1, 20, dt);
+  }
+
+  const melee = weapon.meleeT > 0;
+  gunGroup.visible = !melee;
+  knifeGroup.visible = melee;
+
+  if (melee) {
+    const p = clamp(1 - weapon.meleeT / 0.34, 0, 1);
+    const e = 1 - Math.pow(1 - p, 2.4);
+    const arc = Math.sin(p * Math.PI);
+    knifeGroup.position.set(lerp(0.36, -0.3, e), lerp(-0.16, -0.26, e) + arc * 0.13, -0.42 - arc * 0.06);
+    knifeGroup.rotation.set(lerp(-0.25, 0.35, e), lerp(1.05, -1.1, e), lerp(0.95, -0.75, e));
+  }
+
+  const sp = player.sprint;
+  gunGroup.position.set(
+    gunBase.x + bobX + lookSway.x * 0.4 + sp * 0.03,
+    gunBase.y + bobY + lookSway.y * 0.32 - gunDip - sp * 0.05,
+    gunBase.z + weapon.kick * 0.05
+  );
+  gunGroup.rotation.set(0.02 + lookSway.y * 1.3 + weapon.kick * 0.17 - gunDip * 2.4 + sp * 0.12, 0.075 + lookSway.x * 1.4 + sp * 0.3, gunRoll);
+}
+
+function updateAttract(dt: number): void {
+  // menu / dead background: keep the world alive
+  game.time += dt;
+  const t = game.time;
+  if (state === 'menu') {
+    const sway = Math.sin(t * 0.07) * 0.22;
+    camera.position.set(-2.6 + Math.sin(t * 0.05) * 0.8, 2.35 + Math.sin(t * 0.11) * 0.08, 11.0);
+    camera.rotation.set(-0.075 + Math.sin(t * 0.09) * 0.015, 0.2 + sway, 0);
+  } else if (state === 'dead') {
+    game.deathT += dt;
+    const gy = world.heightAt(player.x, player.z);
+    const k = clamp(game.deathT / 1.1, 0, 1);
+    const e = 1 - (1 - k) * (1 - k);
+    camera.position.set(player.x, gy + lerp(player.eye, 0.42, e), player.z);
+    camera.rotation.set(player.pitch * (1 - e) + 0.12 * e, player.yaw + Math.sin(game.deathT * 0.4) * 0.03 * e, 0.55 * e);
+    if (game.deathShown) {
+      zombies.update(dt, t, player, 0, false, world.colliders, world.heightAt, () => {});
+    }
+    if (!game.deathShown && game.deathT > 0.95) {
+      game.deathShown = true;
+      deathLevel.textContent = String(game.level);
+      deathXp.textContent = String(game.totalXp);
+      deathWave.textContent = String(Math.floor(game.runTime));
+      deathKills.textContent = String(game.kills);
+      deathEl.classList.remove('hidden');
+      hud.classList.add('hidden');
+    }
+  }
+  updatePickups(dt, t);
+}
+
+// ============================================================================
+// HUD update
+// ============================================================================
+let lastHud = '';
+let lowHpClass = false;
+function updateHud(dt: number): void {
+  game.hitmarkerT -= dt;
+  if (game.hitmarkerT <= 0) hitmarker.classList.remove('show');
+
+  game.hurtFlash = Math.max(0, game.hurtFlash - dt * 1.6);
+  hurtEl.style.opacity = game.hurtFlash.toFixed(3);
+  if (state === 'dead' && game.deathT < 1.4) hurtEl.style.opacity = '0.85';
+
+  const hp = Math.ceil(player.hp);
+  hpFill.style.width = `${clamp((player.hp / player.maxHp) * 100, 0, 100)}%`;
+  if (hp !== parseInt(hpNum.textContent || '-1', 10)) hpNum.textContent = String(hp);
+  const low = player.hp < 32;
+  if (low !== lowHpClass) {
+    lowHpClass = low;
+    hpBox.classList.toggle('low', low);
+    vignetteEl.style.background = low
+      ? 'radial-gradient(ellipse at center, rgba(120,0,0,0) 42%, rgba(140,8,4,0.62) 100%)'
+      : '';
+  }
+
+  hungerFill.style.width = `${clamp(player.hunger, 0, 100)}%`;
+  thirstFill.style.width = `${clamp(player.thirst, 0, 100)}%`;
+  invFoodEl.textContent = String(inv.food);
+  invWaterEl.textContent = String(inv.water);
+  invMedEl.textContent = String(inv.med);
+
+  const key = `${game.level}|${game.xp}|${game.kills}|${zombies.aliveCount}|${weapon.mag}|${weapon.reserve}|${inv.food}|${inv.water}|${inv.med}`;
+  if (key !== lastHud) {
+    lastHud = key;
+    levelNum.textContent = String(game.level);
+    xpFill.style.width = `${clamp((game.xp / xpToNext(game.level)) * 100, 0, 100)}%`;
+    killNum.textContent = String(game.kills);
+    ammoMag.textContent = String(weapon.mag);
+    ammoRes.textContent = String(weapon.reserve);
+    ammoMag.classList.toggle('empty', weapon.mag === 0);
+  }
+  reloadHint.classList.toggle('hidden', !weapon.reloading);
+  crosshair.classList.toggle('wide', weapon.reloading || player.speed > 0.8);
+  hintEl.style.opacity = hintPersist ? '0.92' : '0';
+}
+
+// ============================================================================
+// Render loop
+// ============================================================================
+let pixelRatio = 1;
+function computePixelRatio(): number {
+  const dpr = window.devicePixelRatio || 1;
+  const cap = settings.quality === 'high' ? 2 : settings.quality === 'medium' ? 1.5 : 1;
+  const scale = settings.quality === 'low' ? 0.85 : 1;
+  return Math.max(0.6, Math.min(dpr, cap) * scale);
+}
+
+function onResize(): void {
+  viewW = Math.max(2, window.innerWidth);
+  viewH = Math.max(2, window.innerHeight);
+  pixelRatio = computePixelRatio();
+  renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(viewW, viewH, false);
+  const aspect = viewW / viewH;
+  camera.aspect = aspect;
+  camera.fov = aspect < 0.85 ? 86 : isMobile ? 76 : 72;
+  camera.updateProjectionMatrix();
+  const samples = settings.quality === 'high' ? 4 : settings.quality === 'medium' ? 2 : 0;
+  post.resize(viewW, viewH, pixelRatio, samples);
+}
+window.addEventListener('resize', onResize);
+window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
+
+function applyQuality(): void {
+  const q = settings.quality;
+  const shadow = q !== 'low';
+  if (renderer.shadowMap.enabled !== shadow) {
+    renderer.shadowMap.enabled = shadow;
+    scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (!m) return;
+      if (Array.isArray(m)) m.forEach((mm) => (mm.needsUpdate = true));
+      else m.needsUpdate = true;
+    });
+  }
+  world.setQuality(q);
+  zombies.setQuality(q);
+  effects.setQuality(q);
+  effects.rainEnabled = true;
+  vignetteEl.classList.toggle('hidden', q === 'low');
+  onResize();
+  post.resetHistory();
+  syncSettingsUI();
+}
+
+let prevYaw = 0;
+let prevPitch = 0;
+let firstFrame = true;
+
+function render(dt: number): void {
+  const usePost = settings.quality !== 'low';
+  const blur = settings.motionBlur && usePost;
+  const grade = usePost;
+
+  // view velocity → motion blur vector in UV space
+  let velX = 0;
+  let velY = 0;
+  if (!firstFrame && dt > 0.0005 && blur) {
+    let dyaw = camera.rotation.y - prevYaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    const dpitch = camera.rotation.x - prevPitch;
+    const k = 0.85;
+    const fovScale = 70 / camera.fov;
+    velX = dyaw * k * fovScale;
+    velY = dpitch * k * fovScale * 0.9;
+    const len = Math.hypot(velX, velY);
+    const maxLen = 0.05;
+    if (len > maxLen) {
+      velX *= maxLen / len;
+      velY *= maxLen / len;
+    }
+    if (len < 0.0006) {
+      velX = 0;
+      velY = 0;
+    }
+  }
+  prevYaw = camera.rotation.y;
+  prevPitch = camera.rotation.x;
+  firstFrame = false;
+
+  effects.updatePointScale(viewH * pixelRatio, camera.projectionMatrix.elements[5]);
+  post.render(scene, camera, game.time, velX, velY, { grade, blur });
+}
+
+let lastNow = performance.now();
+function frame(now: number): void {
+  requestAnimationFrame(frame);
+  let dt = (now - lastNow) / 1000;
+  lastNow = now;
+  if (!(dt > 0)) dt = 0.016;
+  if (dt > 0.05) dt = 0.05;
+
+  if (state === 'playing') {
+    updateGame(dt);
+  } else if (state === 'menu' || state === 'dead') {
+    updateAttract(dt);
+  }
+  if (state !== 'paused' && state !== 'loading') {
+    world.update(state === 'playing' ? dt : dt * 0.6, game.time, camera.position, effects);
+    effects.update(dt, camera, camera.position);
+    updateHud(dt);
+  }
+  render(dt);
+}
+
+// ============================================================================
+// State transitions
+// ============================================================================
+function resetRun(): void {
+  zombies.clear();
+  clearPickups();
+  effects.reset();
+  world.update(0.016, game.time, camera.position, effects);
+  game.xp = 0;
+  game.totalXp = 0;
+  game.level = 1;
+  game.kills = 0;
+  game.nightsSurvived = 0;
+  player.maxHp = 100;
+  inv.food = 0;
+  inv.water = 0;
+  inv.med = 0;
+  game.runTime = 0;
+  game.deathT = 0;
+  game.deathShown = false;
+  game.hurtFlash = 0;
+  game.shake = 0;
+  player.x = START.x;
+  player.z = START.z;
+  player.yaw = START.yaw;
+  player.pitch = START.pitch;
+  player.hp = player.maxHp;
+  player.hunger = 100;
+  player.thirst = 100;
+  player.alive = true;
+  player.speed = 0;
+  player.sprint = 0;
+  player.stepDist = 0;
+  player.bobT = 0;
+  weapon.mag = weapon.magSize;
+  weapon.reserve = 60;
+  weapon.fireCd = 0;
+  weapon.reloading = false;
+  weapon.reloadT = 0;
+  weapon.meleeCd = 0;
+  weapon.meleeT = 0;
+  weapon.meleeHitT = -1;
+  weapon.kick = 0;
+  weapon.triggerHeld = false;
+  weapon.triggerPressed = false;
+  weapon.autoReloadT = -1;
+  muzzleLight.intensity = 0;
+  muzzleLightT = 0;
+  hintT = 0;
+  hintPersist = true;
+  annT = 0;
+  announceEl.classList.remove('show');
+  hitmarker.classList.remove('show');
+  hurtEl.style.opacity = '0';
+  lookSway.x = 0;
+  lookSway.y = 0;
+  joy.x = 0;
+  joy.y = 0;
+  joy.active = false;
+  resetJoystickVisual();
+  post.resetHistory();
+  firstFrame = true;
+  lastHud = '';
+  prevYaw = START.yaw;
+  prevPitch = START.pitch;
+  // make sure the camera is at the player before anything renders
+  camera.position.set(player.x, world.heightAt(player.x, player.z) + player.eye, player.z);
+  camera.rotation.set(player.pitch, player.yaw, 0);
+}
+
+function populateWorld(): void {
+  zombies.clear();
+  clearPickups();
+  // pre-placed zombies in small groups
+  let placed = 0;
+  let attempts = 0;
+  while (placed < 44 && attempts < 2500) {
+    attempts++;
+    const x = Math.random() * 70 - 35;
+    const z = Math.random() * 70 - 35;
+    if (Math.hypot(x - START.x, z - START.z) < 13) continue;
+    if (!isFree(x, z, 0.6, world.colliders)) continue;
+    const size = Math.random() < 0.45 ? 1 : Math.random() < 0.75 ? 2 : Math.random() < 0.92 ? 3 : 4;
+    for (let i = 0; i < size && placed < 44; i++) {
+      const ox = x + (Math.random() - 0.5) * 2.4;
+      const oz = z + (Math.random() - 0.5) * 2.4;
+      if (!isFree(ox, oz, 0.6, world.colliders)) continue;
+      const r = Math.random();
+      const kind: ZombieKind = r < 0.62 ? 'walker' : r < 0.86 ? 'runner' : 'brute';
+      zombies.spawn(kind, ox, oz, world.heightAt(ox, oz));
+      placed++;
+    }
+  }
+  // fixed pickups scattered on the ground
+  const spots: [number, number, PickupKind][] = [
+    [ -8, 7, 'ammo' ], [ 8, -7, 'ammo' ], [ -20, 18, 'food' ], [ 18, 14, 'water' ],
+    [ -22, -20, 'med' ], [ 20, -22, 'food' ], [ -10, -9, 'water' ], [ 10, 11, 'med' ],
+    [ 0, 25, 'ammo' ], [ 0, -25, 'food' ], [ 25, 0, 'water' ], [ -25, 0, 'med' ],
+    [ -30, 30, 'food' ], [ 30, -30, 'water' ], [ -6, 1.9, 'ammo' ], [ 9, -2.2, 'med' ],
+  ];
+  for (const [x, z, k] of spots) spawnPickup(k, x, z);
+  // extra random pickups
+  for (let i = 0; i < 18; i++) {
+    const x = Math.random() * 60 - 30;
+    const z = Math.random() * 60 - 30;
+    if (!isFree(x, z, 0.5, world.colliders)) continue;
+    const r = Math.random();
+    const k: PickupKind = r < 0.3 ? 'ammo' : r < 0.5 ? 'food' : r < 0.7 ? 'water' : 'med';
+    spawnPickup(k, x, z);
+  }
+}
+
+function startGame(): void {
+  audio.unlock();
+  audio.uiClick();
+  resetRun();
+  populateWorld();
+  state = 'playing';
+  menuEl.classList.add('hidden');
+  deathEl.classList.add('hidden');
+  pauseEl.classList.add('hidden');
+  hud.classList.remove('hidden');
+  if (isMobile) mobileControls.classList.remove('hidden');
+  else mobileControls.classList.add('hidden');
+  setHintDefault(
+    isMobile ? 'Sol joystick: hareket · Sağ ekran: bakış · ATEŞ · ŞARJÖR · BIÇAK' : 'WASD hareket · Fare bakış · Sol tık ateş · R şarjör · F / sağ tık bıçak · Shift koş'
+  );
+  hintEl.textContent = hintDefault;
+  hintEl.style.opacity = '0.92';
+  hintPersist = true;
+  audio.startAmbience();
+  audio.resume();
+  requestLock();
+}
+
+function quitToMenu(): void {
+  audio.uiClick();
+  resetRun();
+  state = 'menu';
+  deathEl.classList.add('hidden');
+  pauseEl.classList.add('hidden');
+  hud.classList.add('hidden');
+  mobileControls.classList.add('hidden');
+  menuEl.classList.remove('hidden');
+  menuMain.classList.remove('hidden');
+  menuSettings.classList.add('hidden');
+  menuEl.classList.remove('sub');
+  if (isLocked()) document.exitPointerLock();
+  audio.resume();
+}
+
+function pauseGame(): void {
+  if (state !== 'playing') return;
+  state = 'paused';
+  weapon.triggerHeld = false;
+  weapon.triggerPressed = false;
+  btnFire.classList.remove('active');
+  joy.x = 0;
+  joy.y = 0;
+  joy.active = false;
+  resetJoystickVisual();
+  pauseEl.classList.remove('hidden');
+  pauseTip.textContent = isMobile ? 'Devam etmek için dokun.' : 'Devam etmek için DEVAM ET düğmesine bas. Fare imleci serbest kalır.';
+  audio.suspend();
+  if (isLocked()) document.exitPointerLock();
+}
+
+function resumeGame(): void {
+  if (state !== 'paused') return;
+  audio.unlock();
+  audio.uiClick();
+  state = 'playing';
+  pauseEl.classList.add('hidden');
+  audio.resume();
+  lastNow = performance.now();
+  requestLock();
+}
+
+// ============================================================================
+// Menus & settings UI
+// ============================================================================
+function syncSettingsUI(): void {
+  setVolume.value = String(settings.volume);
+  setVolumeVal.textContent = String(settings.volume);
+  setSens.value = String(settings.sens);
+  setSensVal.textContent = (settings.sens / 100).toFixed(1);
+  for (const b of Array.from(setQualityEl.querySelectorAll<HTMLButtonElement>('button'))) {
+
+    b.classList.toggle('active', b.dataset.q === settings.quality);
+  }
+  setMb.setAttribute('aria-pressed', String(settings.motionBlur));
+}
+
+btnStart.addEventListener('click', () => startGame());
+btnSettings.addEventListener('click', () => {
+  audio.unlock();
+  audio.uiClick();
+  menuMain.classList.add('hidden');
+  menuSettings.classList.remove('hidden');
+  menuEl.classList.add('sub');
+  syncSettingsUI();
+});
+btnSettingsBack.addEventListener('click', () => {
+  audio.uiClick();
+  menuSettings.classList.add('hidden');
+  menuMain.classList.remove('hidden');
+  menuEl.classList.remove('sub');
+  saveSettings();
+});
+btnResume.addEventListener('click', () => resumeGame());
+btnQuit.addEventListener('click', () => quitToMenu());
+btnRestart.addEventListener('click', () => startGame());
+btnDeathMenu.addEventListener('click', () => quitToMenu());
+btnFire.addEventListener('contextmenu', (e) => e.preventDefault());
+
+setVolume.addEventListener('input', () => {
+  settings.volume = clamp(parseInt(setVolume.value, 10) || 0, 0, 100);
+  setVolumeVal.textContent = String(settings.volume);
+  audio.setVolume(settings.volume / 100);
+  saveSettings();
+});
+setSens.addEventListener('input', () => {
+  settings.sens = clamp(parseInt(setSens.value, 10) || 100, 20, 300);
+  setSensVal.textContent = (settings.sens / 100).toFixed(1);
+  saveSettings();
+});
+setQualityEl.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (!b || !b.dataset.q) return;
+  const q = b.dataset.q as Quality;
+  if (q === settings.quality) return;
+  audio.uiClick();
+  settings.quality = q;
+  applyQuality();
+  saveSettings();
+});
+setMb.addEventListener('click', () => {
+  settings.motionBlur = !settings.motionBlur;
+  if (settings.motionBlur && settings.quality === 'low') {
+    // motion blur needs the post pipeline, so switch to medium when it is turned on from low
+    settings.quality = 'medium';
+    applyQuality();
+  }
+  syncSettingsUI();
+  audio.uiClick();
+  saveSettings();
+});
+pauseEl.addEventListener('click', (e) => {
+  if (e.target === pauseEl) resumeGame();
+});
+// keep keyboard focus off buttons after clicking, so Space/Enter do not re-trigger menus
+document.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (b) b.blur();
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.cod
