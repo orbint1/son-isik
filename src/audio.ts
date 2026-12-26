@@ -293,6 +293,13 @@ export class AudioSys {
     this.noise(0.05, { type: 'highpass', f0: 3000, gain: 0.08 });
   }
 
+  levelUp(): void {
+    this.tone(523, 784, 0.12, 'sine', 0.22);
+    this.tone(784, 1046, 0.14, 'sine', 0.2, { delay: 0.1 });
+    this.tone(1046, 1318, 0.18, 'sine', 0.18, { delay: 0.22 });
+    this.noise(0.06, { type: 'highpass', f0: 2500, gain: 0.06 });
+  }
+
   waveHorn(): void {
     this.tone(98, 96, 1.7, 'sawtooth', 0.3, { filter: 520, filterEnd: 900, attack: 0.35, vibrato: 2.5, vibratoRate: 4.5 });
     this.tone(146.8, 144, 1.7, 'sawtooth', 0.2, { filter: 600, filterEnd: 1000, attack: 0.4, vibrato: 3, vibratoRate: 5 });

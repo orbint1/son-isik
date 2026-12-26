@@ -166,6 +166,22 @@ body {
   font-size: 14px;
 }
 
+.xp-bar {
+  height: 6px;
+  margin-top: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.xp-bar > div {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #6ad0ff, #2a8cff);
+  border-radius: 3px;
+  transition: width 0.25s ease;
+}
+
 .info-box {
   text-align: right;
   font-size: 14px;
@@ -578,7 +594,7 @@ body {
   background: linear-gradient(180deg, #ffb04a 0%, #ff7a1a 55%, #d9500e 100%);
   color: #1d0e02;
   text-shadow: 0 1px 0 rgba(255, 230, 190, 0.55);
-  box-shadow: 0 0 26px rgba(255, 120, 30, 0.45), 0 8px 20px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: 0 0 26px rgba(255, 120, 30, 0.45), 0 8px 20px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.45);
   font-size: 18px;
   min-height: 56px;
 }
