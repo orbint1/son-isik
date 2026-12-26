@@ -11,7 +11,14 @@ jobs:
       - name: Fix props.ts
         run: |
           set -euo pipefail
-          sed -i '417i\' src/props.ts
+          python3 - <<'PY'
+          p = 'src/props.ts'
+          s = open(p, newline='').read()
+          lines = s.split('\n')
+          assert len(lines) > 416
+          lines.insert(416, '')
+          open(p, 'w', newline='').write('\n'.join(lines))
+          PY
           [ "$(git hash-object src/props.ts)" = "4116feb73480232be0ed27556df8382a091116f8" ]
           rm .github/workflows/fix-props.yml
           git config user.name "Freebuff"
