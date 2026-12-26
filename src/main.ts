@@ -643,11 +643,13 @@ function updateJoyFromEvent(e: PointerEvent): void {
 
 joyZone.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  e.stopPropagation();
   if (layoutEditing) {
     startDrag('joy-zone', e);
     return;
   }
   if (state !== 'playing') return;
+  if (joy.active) return;
   joy.active = true;
   joy.id = e.pointerId;
   try {
@@ -678,7 +680,9 @@ joyZone.addEventListener('lostpointercapture', endJoy);
 canvas.addEventListener('pointerdown', (e) => {
   if (state !== 'playing' || !isMobile || e.pointerType === 'mouse' || layoutEditing) return;
   e.preventDefault();
+  e.stopPropagation();
   if (look.active) return;
+  if (e.clientX < window.innerWidth * 0.45) return;
   look.active = true;
   look.id = e.pointerId;
   look.lastX = e.clientX;
@@ -711,79 +715,137 @@ const endLook = (e: PointerEvent) => {
 };
 canvas.addEventListener('pointerup', endLook);
 canvas.addEventListener('pointercancel', endLook);
+canvas.addEventListener('lostpointercapture', endLook);
 
+let firePtr = -1;
 btnFire.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  e.stopPropagation();
   if (layoutEditing) { startDrag('btn-fire', e); return; }
   if (state !== 'playing') return;
+  if (firePtr !== -1) return;
+  firePtr = e.pointerId;
+  try { btnFire.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   btnFire.classList.add('active');
   weapon.triggerHeld = true;
   weapon.triggerPressed = true;
 });
-const releaseFire = (e: Event) => {
+const endFire = (e: PointerEvent) => {
+  if (e.pointerId !== firePtr) return;
   e.preventDefault();
+  firePtr = -1;
   btnFire.classList.remove('active');
   weapon.triggerHeld = false;
 };
-btnFire.addEventListener('pointerup', releaseFire);
-btnFire.addEventListener('pointercancel', releaseFire);
-btnFire.addEventListener('pointerleave', releaseFire);
+btnFire.addEventListener('pointerup', endFire);
+btnFire.addEventListener('pointercancel', endFire);
+btnFire.addEventListener('lostpointercapture', endFire);
+
+let reloadPtr = -1;
 btnReload.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  e.stopPropagation();
   if (layoutEditing) { startDrag('btn-reload', e); return; }
+  if (reloadPtr !== -1) return;
+  reloadPtr = e.pointerId;
+  try { btnReload.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   btnReload.classList.add('active');
   if (state === 'playing') startReload();
 });
-const releaseBtn = (id: HTMLElement) => (e: Event) => {
+const endReload = (e: PointerEvent) => {
+  if (e.pointerId !== reloadPtr) return;
   e.preventDefault();
-  id.classList.remove('active');
+  reloadPtr = -1;
+  btnReload.classList.remove('active');
 };
-btnReload.addEventListener('pointerup', releaseBtn(btnReload));
-btnReload.addEventListener('pointercancel', releaseBtn(btnReload));
-btnReload.addEventListener('pointerleave', releaseBtn(btnReload));
+btnReload.addEventListener('pointerup', endReload);
+btnReload.addEventListener('pointercancel', endReload);
+btnReload.addEventListener('lostpointercapture', endReload);
+
+let sprintPtr = -1;
 btnSprint.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  e.stopPropagation();
   if (layoutEditing) { startDrag('btn-sprint', e); return; }
+  if (sprintPtr !== -1) return;
+  sprintPtr = e.pointerId;
+  try { btnSprint.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   btnSprint.classList.add('active');
   if (state === 'playing') mobileSprint = true;
 });
-const releaseSprint = (e: Event) => {
+const endSprint = (e: PointerEvent) => {
+  if (e.pointerId !== sprintPtr) return;
   e.preventDefault();
+  sprintPtr = -1;
   btnSprint.classList.remove('active');
   mobileSprint = false;
 };
-btnSprint.addEventListener('pointerup', releaseSprint);
-btnSprint.addEventListener('pointercancel', releaseSprint);
-btnSprint.addEventListener('pointerleave', releaseSprint);
+btnSprint.addEventListener('pointerup', endSprint);
+btnSprint.addEventListener('pointercancel', endSprint);
+btnSprint.addEventListener('lostpointercapture', endSprint);
 
+let actionPtr = -1;
 btnAction.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  e.stopPropagation();
   if (layoutEditing) { startDrag('btn-action', e); return; }
+  if (actionPtr !== -1) return;
+  actionPtr = e.pointerId;
+  try { btnAction.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   btnAction.classList.add('active');
   if (state === 'playing') doAction();
 });
-const releaseAction = (e: Event) => {
+const endAction = (e: PointerEvent) => {
+  if (e.pointerId !== actionPtr) return;
   e.preventDefault();
+  actionPtr = -1;
   btnAction.classList.remove('active');
 };
-btnAction.addEventListener('pointerup', releaseAction);
-btnAction.addEventListener('pointercancel', releaseAction);
-btnAction.addEventListener('pointerleave', releaseAction);
+btnAction.addEventListener('pointerup', endAction);
+btnAction.addEventListener('pointercancel', endAction);
+btnAction.addEventListener('lostpointercapture', endAction);
 
+let pausePtr = -1;
 btnPause.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  e.stopPropagation();
   if (layoutEditing) { startDrag('btn-pause', e); return; }
+  if (pausePtr !== -1) return;
+  pausePtr = e.pointerId;
+  try { btnPause.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   btnPause.classList.add('active');
   if (state === 'playing') pauseGame();
   else if (state === 'paused') resumeGame();
 });
-const releasePause = (e: Event) => {
+const endPause = (e: PointerEvent) => {
+  if (e.pointerId !== pausePtr) return;
   e.preventDefault();
+  pausePtr = -1;
   btnPause.classList.remove('active');
 };
-btnPause.addEventListener('pointerup', releasePause);
-btnPause.addEventListener('pointercancel', releasePause);
-btnPause.addEventListener('pointerleave', releasePause);
+btnPause.addEventListener('pointerup', endPause);
+btnPause.addEventListener('pointercancel', endPause);
+btnPause.addEventListener('lostpointercapture', endPause);
+
+// iOS / touch safety: prevent default scroll/zoom on game surface only
+app.addEventListener('touchstart', (e) => {
+  const t = e.target as HTMLElement | null;
+  if (!t) return;
+  if (t.closest('#mobile-controls')) {
+    e.preventDefault();
+    return;
+  }
+  if (t === canvas) e.preventDefault();
+}, { passive: false });
+app.addEventListener('touchmove', (e) => {
+  const t = e.target as HTMLElement | null;
+  if (!t) return;
+  if (t.closest('#mobile-controls')) {
+    e.preventDefault();
+    return;
+  }
+  if (t === canvas) e.preventDefault();
+}, { passive: false });
 
 // drag handling for layout editing
 let dragId: string | null = null;

@@ -45,6 +45,10 @@ body {
   font-family: 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 #app {
@@ -53,6 +57,10 @@ body {
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 #game {
@@ -62,6 +70,10 @@ body {
   height: 100%;
   display: block;
   background: var(--bg);
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* ---------- HUD ---------- */
@@ -386,6 +398,10 @@ body {
   inset: 0;
   pointer-events: none;
   z-index: 7;
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   --tbtn-scale: 1;
   --tbtn-opacity: 1;
 }
@@ -432,6 +448,7 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  touch-action: none;
 }
 .tbtn {
   position: absolute;
