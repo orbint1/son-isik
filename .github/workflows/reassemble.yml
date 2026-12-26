@@ -13,13 +13,13 @@ jobs:
       - name: reassemble large files
         run: |
           set -e
-          if ls src/style.css.part* >/dev/null 2>&1; then
-            cat src/style.css.part* > src/style.css
-            rm -f src/style.css.part*
+          if [ -f src/style.css.gz ]; then
+            gunzip -c src/style.css.gz > src/style.css
+            rm -f src/style.css.gz
           fi
-          if ls src/main.ts.part* >/dev/null 2>&1; then
-            cat src/main.ts.part* > src/main.ts
-            rm -f src/main.ts.part*
+          if ls src/main.ts.gz.part* >/dev/null 2>&1; then
+            cat src/main.ts.gz.part* | gunzip -c > src/main.ts
+            rm -f src/main.ts.gz.part*
           fi
           rm -f .github/.reassemble-trigger
           git config user.name "reassemble"
