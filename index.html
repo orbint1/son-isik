@@ -48,15 +48,14 @@
 
       <!-- ===================== MOBILE CONTROLS ===================== -->
       <div id="mobile-controls" class="hidden">
+        <button id="btn-pause" class="tbtn small pause" aria-label="Duraklat">DURAKLAT</button>
         <div id="joy-zone">
           <div id="joy-base"><div id="joy-knob"></div></div>
         </div>
         <div id="touch-buttons">
           <button id="btn-reload" class="tbtn small" aria-label="Şarjör değiştir">ŞARJÖR</button>
-          <button id="btn-melee" class="tbtn small" aria-label="Yakın dövüş">BIÇAK</button>
-          <button id="btn-eat" class="tbtn small action" aria-label="Ye">YE</button>
-          <button id="btn-drink" class="tbtn small action" aria-label="İç">İÇ</button>
-          <button id="btn-heal" class="tbtn small action" aria-label="İlaç kullan">İLAÇ</button>
+          <button id="btn-sprint" class="tbtn small" aria-label="Koş">KOŞ</button>
+          <button id="btn-action" class="tbtn small action" aria-label="Aksiyon"><span id="action-label">AKSİYON</span></button>
           <button id="btn-fire" class="tbtn fire" aria-label="Ateş et">ATEŞ</button>
         </div>
       </div>
@@ -74,8 +73,15 @@
             <button id="btn-settings" class="btn">AYARLAR</button>
             <p class="menu-note">Zombiler çevrede pusuda. Kaynak topla, hayatta kal.</p>
           </div>
-          <div id="menu-settings" class="menu-block hidden">
-            <h2 class="block-title">AYARLAR</h2>
+        </div>
+        <div class="menu-footer">v1.0 · Tek oyunculu · Çevrimdışı oynanabilir</div>
+      </div>
+
+      <!-- ===================== SETTINGS ===================== -->
+      <div id="settings" class="screen hidden">
+        <div class="settings-inner">
+          <h2 class="block-title">AYARLAR</h2>
+          <div class="settings-scroll">
             <div class="setting-row">
               <label for="set-volume">Ses</label>
               <input id="set-volume" type="range" min="0" max="100" step="1" value="80" />
@@ -95,21 +101,45 @@
               </div>
             </div>
             <div class="setting-row">
-              <label for="set-mb">Hareket Bulanıklığı</label>
-              <button id="set-mb" class="toggle" aria-pressed="false"><span></span></button>
+              <label>Hareket Bulanıklığı</label>
+              <div class="segmented" id="set-mb-level">
+                <button data-mb="0">Kapalı</button>
+                <button data-mb="1">Az</button>
+                <button data-mb="2">Orta</button>
+                <button data-mb="3">Çok</button>
+              </div>
             </div>
-            <p class="setting-tip">Düşük kalitede film renk ayarı ve gölgeler kapanır. Hareket bulanıklığı mobilde varsayılan olarak kapalıdır.</p>
-            <button id="btn-settings-back" class="btn">GERİ</button>
+            <p class="setting-tip">Düşük kalitede film renk ayarı ve gölgeler kapanır. Hareket bulanıklığı düşük kalitede kapalıdır.</p>
+            <div id="mobile-btn-settings" class="hidden">
+              <h3 class="sub-title">MOBİL BUTONLAR</h3>
+              <div class="setting-row">
+                <label>Düzen</label>
+                <button id="btn-edit-layout" class="btn small-btn" aria-pressed="false">DÜZENLE</button>
+              </div>
+              <div class="setting-row">
+                <label for="set-btn-size">Boyut</label>
+                <input id="set-btn-size" type="range" min="70" max="150" step="5" value="100" />
+                <span id="set-btn-size-val" class="val">100</span>
+              </div>
+              <div class="setting-row">
+                <label for="set-btn-opacity">Saydamlık</label>
+                <input id="set-btn-opacity" type="range" min="20" max="100" step="5" value="100" />
+                <span id="set-btn-opacity-val" class="val">100</span>
+              </div>
+              <button id="btn-reset-layout" class="btn small-btn">SIFIRLA</button>
+              <p class="setting-tip">Düzenle modunda butonları parmakla sürükleyebilirsin. Ekran kenarlarına yapışır.</p>
+            </div>
           </div>
+          <button id="btn-settings-back" class="btn">GERİ</button>
         </div>
-        <div class="menu-footer">v1.0 · Tek oyunculu · Çevrimdışı oynanabilir</div>
       </div>
 
       <!-- ===================== PAUSE ===================== -->
       <div id="pause" class="screen dim hidden">
         <div class="pause-inner">
-          <h2 class="block-title">DURAKLATILDI</h2>
+          <h2 class="block-title">DURAKTATILDI</h2>
           <button id="btn-resume" class="btn primary">DEVAM ET</button>
+          <button id="btn-pause-settings" class="btn">AYARLAR</button>
           <button id="btn-quit" class="btn">ANA MENÜ</button>
           <p class="menu-note" id="pause-tip">Devam etmek için tıkla.</p>
         </div>
