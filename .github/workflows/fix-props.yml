@@ -1,0 +1,21 @@
+name: fix-props
+on: push
+permissions:
+  contents: write
+jobs:
+  fix:
+    if: contains(github.event.head_commit.message, 'fix-props')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fix props.ts
+        run: |
+          set -euo pipefail
+          sed -i '417i\' src/props.ts
+          [ "$(git hash-object src/props.ts)" = "4116feb73480232be0ed27556df8382a091116f8" ]
+          rm .github/workflows/fix-props.yml
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add -A
+          git commit -m "props.ts: eksik bos satiri ekle"
+          git push
