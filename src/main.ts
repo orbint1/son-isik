@@ -5,7 +5,7 @@ import { Effects } from './effects';
 import { PostFX } from './postfx';
 import { AudioSys } from './audio';
 import { ZombieManager, type Zombie, type ZombieKind } from './zombies';
-import { raycastSolids, resolveCircle, type Quality } from './core';
+import { raycastSolids, resolveCircle, isFree, type Quality } from './core';
 import { setTextureAnisotropy, softDotTexture } from './textures';
 import { cylGeo } from './geo';
 import { clamp, damp, lerp } from './rng';
@@ -63,10 +63,8 @@ const hud = $id<HTMLDivElement>('hud');
 const hpFill = $id<HTMLDivElement>('hp-fill');
 const hpNum = $id<HTMLSpanElement>('hp-num');
 const hpBox = hpFill.closest('.hp-box') as HTMLDivElement;
-const waveNum = $id<HTMLSpanElement>('wave-num');
 const scoreNum = $id<HTMLSpanElement>('score-num');
 const killNum = $id<HTMLSpanElement>('kill-num');
-const zombieNum = $id<HTMLSpanElement>('zombie-num');
 const ammoMag = $id<HTMLSpanElement>('ammo-mag');
 const ammoRes = $id<HTMLSpanElement>('ammo-res');
 const reloadHint = $id<HTMLDivElement>('reload-hint');
@@ -83,6 +81,14 @@ const joyKnob = $id<HTMLDivElement>('joy-knob');
 const btnFire = $id<HTMLButtonElement>('btn-fire');
 const btnReload = $id<HTMLButtonElement>('btn-reload');
 const btnMelee = $id<HTMLButtonElement>('btn-melee');
+const btnEat = $id<HTMLButtonElement>('btn-eat');
+const btnDrink = $id<HTMLButtonElement>('btn-drink');
+const btnHeal = $id<HTMLButtonElement>('btn-heal');
+const hungerFill = $id<HTMLDivElement>('hunger-fill');
+const thirstFill = $id<HTMLDivElement>('thirst-fill');
+const invFoodEl = $id<HTMLSpanElement>('inv-food');
+const invWaterEl = $id<HTMLSpanElement>('inv-water');
+const invMedEl = $id<HTMLSpanElement>('inv-med');
 const menuEl = $id<HTMLDivElement>('menu');
 const menuMain = $id<HTMLDivElement>('menu-main');
 const menuSettings = $id<HTMLDivElement>('menu-settings');
@@ -156,6 +162,8 @@ const player = {
   pitch: START.pitch,
   hp: 100,
   maxHp: 100,
+  hunger: 100,
+  thirst: 100,
   radius: 0.4,
   eye: 1.68,
   bobT: 0,
@@ -165,6 +173,8 @@ const player = {
   stepDist: 0,
   alive: true,
 };
+
+const inv = { food: 0, water: 0, med: 0 };
 
 const weapon = {
   mag: 12,
@@ -190,12 +200,6 @@ const game = {
   runTime: 0,
   score: 0,
   kills: 0,
-  wave: 0,
-  waveActive: false,
-  spawnQueue: [] as ZombieKind[],
-  spawnT: 0,
-  interT: 0,
-  maxAlive: 20,
   deathT: 0,
   deathShown: false,
   best: 0,
@@ -210,7 +214,6 @@ try {
   game.best = 0;
 }
 
-const maxAliveFor = (q: Quality): number => (q === 'low' ? 13 : isMobile ? 15 : 21);
 
 const zombies = new ZombieManager(
   scene,
@@ -304,7 +307,7 @@ let muzzleLightT = 0;
 // ============================================================================
 // Pickups
 // ============================================================================
-type PickupKind = 'ammo' | 'med';
+type PickupKind = 'ammo' | 'med' | 'food' | 'water';
 interface Pickup {
   kind: PickupKind;
   group: THREE.Group;
@@ -329,12 +332,18 @@ function spawnPickup(kind: PickupKind, x: number, z: number): void {
     part(g, new THREE.BoxGeometry(0.38, 0.035, 0.26), pickupStripeMat, 0, 0.03, 0);
     part(g, new THREE.BoxGeometry(0.38, 0.035, 0.26), pickupStripeMat, 0, -0.045, 0);
     part(g, new THREE.BoxGeometry(0.05, 0.05, 0.06), gunMetal, 0, 0.12, 0);
-  } else {
+  } else if (kind === 'med') {
     part(g, new THREE.BoxGeometry(0.34, 0.25, 0.22), pickupMedMat, 0, 0, 0);
     part(g, new THREE.BoxGeometry(0.2, 0.06, 0.012), pickupCrossMat, 0, 0, 0.115);
     part(g, new THREE.BoxGeometry(0.06, 0.2, 0.012), pickupCrossMat, 0, 0, 0.115);
     part(g, new THREE.BoxGeometry(0.012, 0.06, 0.2), pickupCrossMat, 0.175, 0, 0);
     part(g, new THREE.BoxGeometry(0.012, 0.2, 0.06), pickupCrossMat, 0.175, 0, 0);
+  } else if (kind === 'food') {
+    part(g, new THREE.BoxGeometry(0.3, 0.2, 0.2), new THREE.MeshStandardMaterial({ color: 0x8a5a2a, roughness: 0.7 }), 0, 0, 0);
+    part(g, new THREE.BoxGeometry(0.32, 0.05, 0.22), new THREE.MeshStandardMaterial({ color: 0x5a3a1a, roughness: 0.8 }), 0, 0.12, 0);
+  } else {
+    part(g, new THREE.CylinderGeometry(0.12, 0.12, 0.3, 10), new THREE.MeshStandardMaterial({ color: 0x3a6a8a, roughness: 0.4, metalness: 0.3 }), 0, 0, 0);
+    part(g, new THREE.CylinderGeometry(0.1, 0.1, 0.05, 10), new THREE.MeshStandardMaterial({ color: 0x88b8d0, roughness: 0.3 }), 0, 0.18, 0);
   }
   const glow = new THREE.Sprite(pickupGlowMat);
   glow.scale.setScalar(1.5);
@@ -362,11 +371,14 @@ function clearPickups(): void {
 
 function maybeDrop(z: Zombie): void {
   const r = Math.random();
-  const ammoChance = weapon.reserve < 36 ? 0.55 : 0.24;
-  if (r < ammoChance) {
+  if (r < 0.22) {
     spawnPickup('ammo', z.pos.x, z.pos.z);
-  } else if (r < ammoChance + (player.hp < 65 ? 0.2 : 0.07)) {
+  } else if (r < 0.32) {
     spawnPickup('med', z.pos.x, z.pos.z);
+  } else if (r < 0.44) {
+    spawnPickup('food', z.pos.x, z.pos.z);
+  } else if (r < 0.56) {
+    spawnPickup('water', z.pos.x, z.pos.z);
   }
 }
 
@@ -389,11 +401,18 @@ function updatePickups(dt: number, time: number): void {
         weapon.reserve = Math.min(weapon.maxReserve, weapon.reserve + 18);
         audio.pickup(false);
         toast('+18 MERMİ');
-      } else {
-        if (player.hp >= player.maxHp) continue;
-        player.hp = Math.min(player.maxHp, player.hp + 32);
+      } else if (p.kind === 'med') {
+        inv.med++;
         audio.pickup(true);
-        toast('+32 CAN');
+        toast('+1 İLAÇ');
+      } else if (p.kind === 'food') {
+        inv.food++;
+        audio.pickup(true);
+        toast('+1 YİYECEK');
+      } else if (p.kind === 'water') {
+        inv.water++;
+        audio.pickup(true);
+        toast('+1 SU');
       }
       removePickupAt(i);
     }
@@ -450,6 +469,9 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyR') startReload();
   else if (e.code === 'KeyF' || e.code === 'KeyV') tryMelee();
+  else if (e.code === 'KeyE') useFood();
+  else if (e.code === 'KeyQ') useWater();
+  else if (e.code === 'KeyH') useMed();
   else if (e.code === 'Escape') {
     if (!isMobile) pauseGame();
   }
@@ -641,6 +663,24 @@ btnMelee.addEventListener('pointerup', releaseBtn(btnMelee));
 btnMelee.addEventListener('pointercancel', releaseBtn(btnMelee));
 btnMelee.addEventListener('pointerleave', releaseBtn(btnMelee));
 
+const bindAction = (btn: HTMLButtonElement, fn: () => void) => {
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (state === 'playing') fn();
+    btn.classList.add('active');
+  });
+  const rel = (e: Event) => {
+    e.preventDefault();
+    btn.classList.remove('active');
+  };
+  btn.addEventListener('pointerup', rel);
+  btn.addEventListener('pointercancel', rel);
+  btn.addEventListener('pointerleave', rel);
+};
+bindAction(btnEat, useFood);
+bindAction(btnDrink, useWater);
+bindAction(btnHeal, useMed);
+
 // ============================================================================
 // Combat
 // ============================================================================
@@ -682,6 +722,7 @@ function tryMelee(): void {
   if (state !== 'playing' || weapon.meleeCd > 0 || weapon.meleeT > 0) return;
   weapon.meleeCd = 0.66;
   weapon.meleeT = 0.34;
+  zombies.aggroNear(player.x, player.z, 16, 5);
   weapon.meleeHitT = 0.11;
   weapon.reloading = false;
   audio.meleeSwing();
@@ -696,6 +737,28 @@ function applyMelee(): void {
     game.shake = Math.min(1, game.shake + 0.25);
     showHitmarker(false);
   }
+}
+
+function useFood(): void {
+  if (state !== 'playing' || inv.food <= 0) return;
+  inv.food--;
+  player.hunger = Math.min(100, player.hunger + 35);
+  audio.pickup(true);
+  toast('YEDİN');
+}
+function useWater(): void {
+  if (state !== 'playing' || inv.water <= 0) return;
+  inv.water--;
+  player.thirst = Math.min(100, player.thirst + 40);
+  audio.pickup(true);
+  toast('İÇTİN');
+}
+function useMed(): void {
+  if (state !== 'playing' || inv.med <= 0) return;
+  inv.med--;
+  player.hp = Math.min(player.maxHp, player.hp + 40);
+  audio.pickup(true);
+  toast('+40 CAN');
 }
 
 function fireShot(): void {
@@ -777,6 +840,8 @@ function fireShot(): void {
     }
   }
 
+  zombies.aggroNear(player.x, player.z, 32, 8);
+
   if (weapon.mag === 0 && weapon.reserve > 0) {
     // auto reload after the last round (slight delay handled by cooldown)
     weapon.autoReloadT = 0.3;
@@ -822,60 +887,7 @@ function die(): void {
   reloadHint.classList.add('hidden');
 }
 
-function setupWave(n: number): void {
-  game.wave = n;
-  game.waveActive = true;
-  const total = Math.min(30, 4 + n * 2);
-  const brutes = n >= 3 ? Math.min(4, Math.floor((n - 1) / 2)) : 0;
-  const runnerShare = n >= 2 ? Math.min(0.45, 0.16 + (n - 2) * 0.06) : 0;
-  const runners = Math.min(total - brutes, Math.round(total * runnerShare));
-  const queue: ZombieKind[] = [];
-  for (let i = 0; i < brutes; i++) queue.push('brute');
-  for (let i = 0; i < runners; i++) queue.push('runner');
-  while (queue.length < total) queue.push('walker');
-  // shuffle
-  for (let i = queue.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const t = queue[i];
-    queue[i] = queue[j];
-    queue[j] = t;
-  }
-  game.spawnQueue = queue;
-  game.spawnT = 0.8;
-  let sub = '';
-  if (brutes > 0) sub = 'Ağır olanlara dikkat et.';
-  else if (runners > 0) sub = 'Hızlı koşanlar geliyor.';
-  else sub = 'Sessiz kalma. Ateş et.';
-  announce(`DALGA ${n}`, sub, 2.6);
-  audio.waveHorn();
-}
-
-function spawnNext(): void {
-  const kind = game.spawnQueue.shift();
-  if (!kind) return;
-  const pts = world.spawnPoints;
-  for (let tries = 0; tries < 8; tries++) {
-    const sp = pts[Math.floor(Math.random() * pts.length)];
-    const x = sp.x + (Math.random() - 0.5) * 3.5;
-    const z = sp.z + (Math.random() - 0.5) * 3.5;
-    const d2 = (x - player.x) * (x - player.x) + (z - player.z) * (z - player.z);
-    if (d2 < 15 * 15) continue;
-    const p = { x, z };
-    resolveCircle(p, 0.55, world.colliders);
-    zombies.spawn(kind, p.x, p.z, world.heightAt(p.x, p.z));
-    return;
-  }
-  // fallback: far corner
-  const sp = pts[Math.floor(Math.random() * pts.length)];
-  zombies.spawn(kind, sp.x, sp.z, world.heightAt(sp.x, sp.z));
-}
-
 let annT = 0;
-function announce(text: string, sub = '', dur = 2.4): void {
-  announceEl.innerHTML = `${text}${sub ? `<small>${sub}</small>` : ''}`;
-  announceEl.classList.add('show');
-  annT = dur;
-}
 
 // ============================================================================
 // Update logic
@@ -996,7 +1008,7 @@ function updateGame(dt: number): void {
   }
 
   // ------------------------------------------------ zombies
-  zombies.update(dt, time, player, world.colliders, world.heightAt, (z, dmg) => {
+  zombies.update(dt, time, player, player.speed, false, world.colliders, world.heightAt, (z, dmg) => {
     if (state !== 'playing') return;
     const d = Math.hypot(z.pos.x - player.x, z.pos.z - player.z);
     audio.zombieAttack(z.kind, clamp(1 - d / 26, 0.1, 1));
@@ -1004,27 +1016,12 @@ function updateGame(dt: number): void {
   });
   // keep corpses below the player's feet on slopes (they settle at spawn height)
 
-  // ------------------------------------------------ waves
+  // ------------------------------------------------ survival decay
   if (state === 'playing') {
-    const alive = zombies.aliveCount;
-    if (game.waveActive) {
-      if (game.spawnQueue.length > 0) {
-        game.spawnT -= dt;
-        if (game.spawnT <= 0 && alive < game.maxAlive) {
-          spawnNext();
-          game.spawnT = 0.5 + Math.random() * 0.75;
-        }
-      } else if (alive === 0) {
-        game.waveActive = false;
-        game.interT = 4.2;
-        const bonus = 50 + game.wave * 25;
-        addScore(bonus);
-        weapon.reserve = Math.min(weapon.maxReserve, weapon.reserve + 14);
-        announce(`DALGA ${game.wave} TEMİZLENDİ`, `+${bonus} puan · +14 mermi`, 2.6);
-      }
-    } else {
-      game.interT -= dt;
-      if (game.interT <= 0) setupWave(game.wave + 1);
+    player.hunger = Math.max(0, player.hunger - 0.45 * dt);
+    player.thirst = Math.max(0, player.thirst - 0.7 * dt);
+    if (player.hunger <= 0 || player.thirst <= 0) {
+      damagePlayer(1.6 * dt, player.x + Math.sin(player.yaw), player.z + Math.cos(player.yaw));
     }
   }
 
@@ -1103,12 +1100,12 @@ function updateAttract(dt: number): void {
     camera.position.set(player.x, gy + lerp(player.eye, 0.42, e), player.z);
     camera.rotation.set(player.pitch * (1 - e) + 0.12 * e, player.yaw + Math.sin(game.deathT * 0.4) * 0.03 * e, 0.55 * e);
     if (game.deathShown) {
-      zombies.update(dt, t, player, world.colliders, world.heightAt, () => {});
+      zombies.update(dt, t, player, 0, false, world.colliders, world.heightAt, () => {});
     }
     if (!game.deathShown && game.deathT > 0.95) {
       game.deathShown = true;
       deathScore.textContent = String(game.score);
-      deathWave.textContent = String(game.wave);
+      deathWave.textContent = String(Math.floor(game.runTime));
       deathKills.textContent = String(game.kills);
       deathEl.classList.remove('hidden');
       hud.classList.add('hidden');
@@ -1142,13 +1139,17 @@ function updateHud(dt: number): void {
       : '';
   }
 
-  const key = `${game.wave}|${game.score}|${game.kills}|${zombies.aliveCount}|${weapon.mag}|${weapon.reserve}`;
+  hungerFill.style.width = `${clamp(player.hunger, 0, 100)}%`;
+  thirstFill.style.width = `${clamp(player.thirst, 0, 100)}%`;
+  invFoodEl.textContent = String(inv.food);
+  invWaterEl.textContent = String(inv.water);
+  invMedEl.textContent = String(inv.med);
+
+  const key = `${game.score}|${game.kills}|${zombies.aliveCount}|${weapon.mag}|${weapon.reserve}|${inv.food}|${inv.water}|${inv.med}`;
   if (key !== lastHud) {
     lastHud = key;
-    waveNum.textContent = String(Math.max(1, game.wave));
     scoreNum.textContent = String(game.score);
     killNum.textContent = String(game.kills);
-    zombieNum.textContent = String(zombies.aliveCount + game.spawnQueue.length);
     ammoMag.textContent = String(weapon.mag);
     ammoRes.textContent = String(weapon.reserve);
     ammoMag.classList.toggle('empty', weapon.mag === 0);
@@ -1201,7 +1202,6 @@ function applyQuality(): void {
   zombies.setQuality(q);
   effects.setQuality(q);
   effects.rainEnabled = true;
-  game.maxAlive = maxAliveFor(q);
   vignetteEl.classList.toggle('hidden', q === 'low');
   onResize();
   post.resetHistory();
@@ -1279,22 +1279,21 @@ function resetRun(): void {
   world.update(0.016, game.time, camera.position, effects);
   game.score = 0;
   game.kills = 0;
-  game.wave = 0;
-  game.waveActive = false;
-  game.spawnQueue = [];
-  game.spawnT = 0;
-  game.interT = 0;
+  inv.food = 0;
+  inv.water = 0;
+  inv.med = 0;
   game.runTime = 0;
   game.deathT = 0;
   game.deathShown = false;
   game.hurtFlash = 0;
   game.shake = 0;
-  game.maxAlive = maxAliveFor(settings.quality);
   player.x = START.x;
   player.z = START.z;
   player.yaw = START.yaw;
   player.pitch = START.pitch;
   player.hp = player.maxHp;
+  player.hunger = 100;
+  player.thirst = 100;
   player.alive = true;
   player.speed = 0;
   player.sprint = 0;
@@ -1336,10 +1335,53 @@ function resetRun(): void {
   camera.rotation.set(player.pitch, player.yaw, 0);
 }
 
+function populateWorld(): void {
+  zombies.clear();
+  clearPickups();
+  // pre-placed zombies in small groups
+  let placed = 0;
+  let attempts = 0;
+  while (placed < 44 && attempts < 2500) {
+    attempts++;
+    const x = Math.random() * 70 - 35;
+    const z = Math.random() * 70 - 35;
+    if (Math.hypot(x - START.x, z - START.z) < 13) continue;
+    if (!isFree(x, z, 0.6, world.colliders)) continue;
+    const size = Math.random() < 0.45 ? 1 : Math.random() < 0.75 ? 2 : Math.random() < 0.92 ? 3 : 4;
+    for (let i = 0; i < size && placed < 44; i++) {
+      const ox = x + (Math.random() - 0.5) * 2.4;
+      const oz = z + (Math.random() - 0.5) * 2.4;
+      if (!isFree(ox, oz, 0.6, world.colliders)) continue;
+      const r = Math.random();
+      const kind: ZombieKind = r < 0.62 ? 'walker' : r < 0.86 ? 'runner' : 'brute';
+      zombies.spawn(kind, ox, oz, world.heightAt(ox, oz));
+      placed++;
+    }
+  }
+  // fixed pickups scattered on the ground
+  const spots: [number, number, PickupKind][] = [
+    [ -8, 7, 'ammo' ], [ 8, -7, 'ammo' ], [ -20, 18, 'food' ], [ 18, 14, 'water' ],
+    [ -22, -20, 'med' ], [ 20, -22, 'food' ], [ -10, -9, 'water' ], [ 10, 11, 'med' ],
+    [ 0, 25, 'ammo' ], [ 0, -25, 'food' ], [ 25, 0, 'water' ], [ -25, 0, 'med' ],
+    [ -30, 30, 'food' ], [ 30, -30, 'water' ], [ -6, 1.9, 'ammo' ], [ 9, -2.2, 'med' ],
+  ];
+  for (const [x, z, k] of spots) spawnPickup(k, x, z);
+  // extra random pickups
+  for (let i = 0; i < 18; i++) {
+    const x = Math.random() * 60 - 30;
+    const z = Math.random() * 60 - 30;
+    if (!isFree(x, z, 0.5, world.colliders)) continue;
+    const r = Math.random();
+    const k: PickupKind = r < 0.3 ? 'ammo' : r < 0.5 ? 'food' : r < 0.7 ? 'water' : 'med';
+    spawnPickup(k, x, z);
+  }
+}
+
 function startGame(): void {
   audio.unlock();
   audio.uiClick();
   resetRun();
+  populateWorld();
   state = 'playing';
   menuEl.classList.add('hidden');
   deathEl.classList.add('hidden');
@@ -1356,7 +1398,6 @@ function startGame(): void {
   audio.startAmbience();
   audio.resume();
   requestLock();
-  setupWave(1);
 }
 
 function quitToMenu(): void {
@@ -1411,6 +1452,7 @@ function syncSettingsUI(): void {
   setSens.value = String(settings.sens);
   setSensVal.textContent = (settings.sens / 100).toFixed(1);
   for (const b of Array.from(setQualityEl.querySelectorAll<HTMLButtonElement>('button'))) {
+
     b.classList.toggle('active', b.dataset.q === settings.quality);
   }
   setMb.setAttribute('aria-pressed', String(settings.motionBlur));
