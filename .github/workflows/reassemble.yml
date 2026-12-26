@@ -1,0 +1,21 @@
+name: reassemble
+on:
+  push:
+    paths:
+      - '.github/.reassemble-trigger'
+jobs:
+  reassemble:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: reassemble main.ts
+        run: |
+          cat src/main.ts.part* > src/main.ts
+          rm -f src/main.ts.part*
+          git config user.name "reassemble"
+          git config user.email "reassemble@local"
+          git add -A
+          git commit -m "reassemble: src/main.ts" || echo "no changes"
+          git push
