@@ -1,0 +1,32 @@
+name: Reassemble main.ts
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/.reassemble-trigger'
+permissions:
+  contents: write
+jobs:
+  reassemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble
+        run: |
+          set -e
+          if ls src/main.ts.part* >/dev/null 2>&1; then
+            cat src/main.ts.part* > src/main.ts
+            rm -f src/main.ts.part*
+          fi
+          rm -f .github/.reassemble-trigger
+      - name: Commit
+        run: |
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no changes"
+            exit 0
+          fi
+          git commit -m "Reassemble src/main.ts"
+          git push
