@@ -414,3 +414,4 @@ export function gableGeometry(w: number, rise: number, depth: number): THREE.Buf
   g.translate(0, 0, -depth / 2);
   return g;
 }
+
